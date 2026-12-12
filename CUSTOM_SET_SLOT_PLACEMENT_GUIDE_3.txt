@@ -1,0 +1,1954 @@
+=====================================================================================
+ CUSTOM SET -> OLD WEAPON SLOTS GUIDE
+ Place a custom set of OBJ parts onto an existing weapon's mesh slots, with no target rig
+ (written for Roblox / Rivals-style weapon rigs; tools tested on a real assault-rifle rbxm)
+(not suspicious user here) skimming thru, i think this guide is split into 2 parts. part 1 was written in theory, with inference to a previous but similar job. i would trust part 2 more since that was written in practice.
+=====================================================================================
+HOW TO USE THIS FILE
+ - PART II (after section 13) holds the corrections learned on a REAL job. Read it first; it overrides Part I.
+ - PART III (after II.14) is the SECOND practical round: it corrects Part II (which was written with a broken dartcat),
+   and covers magazine shortening, vertex-colour / normal clean-up and the lift mistakes. Part III overrides Part II.
+ - PART IV (after Part III) is the HANDOFF PROTOCOL: every agent must keep a job-notes txt so another agent can continue.
+   Read Part IV at the START of a job and follow it until the last message.
+ - Read "THE JOB", "GOLDEN RULES" and the CHECKLIST once. Then work through the checklist.
+ - Sections 9-12 (checks, worked example, mistakes, FAQ) are there to verify your own work.
+   RE-READ THEM when a number looks odd or the user reports a problem.
+ - All code is at the bottom (Appendices A-E). Extract it with the snippet in section 8.
+ - Appendices: A rbxm_dump (updated: full rotation table, attachments), B place_custom, C preview_custom, D selftest,
+   E Lua fallback, F refit_set (second pass: scale, sights, jungle pivot), G check_set (numbers + pictures),
+   H mag_shorten (remove rounds from a magazine, join, lift), I fix_vcolors (two-colour palette + normals, geometry untouched).
+ - ASCII only. "stud" = Roblox length unit. "unit" = one unit of an OBJ file's coordinates.
+
+THE JOB
+ The user has ONE existing weapon (an rbxm file; the "old rig") and a CUSTOM set of OBJ parts they
+ modelled themselves. The custom parts already have the right positions relative to each other
+ (they are exported together, "assembled"). There is NO second rig to copy offsets from.
+ In the game the old rig's parts keep their positions and only the mesh drawn on each part
+ ("slot") is replaced. You decide which custom part goes into which slot, then rewrite the vertices
+ of every custom OBJ so that, drawn on the old slots, the whole custom weapon appears assembled
+ exactly as modelled. That is the core operation (Part I). In practice a second pass is
+ usually needed: scale, sights on the aim line and animated-pair pivots (Part II).
+ (If the user has a SECOND rbxm containing the new meshes already laid out, that is a different job:
+  use the two-rig weapon-swap guide instead. This guide is for custom sets that exist only as OBJs.)
+
+GOLDEN RULES
+ 1. Offsets are NOT stored in the old RenderMesh OBJs: each is centred on its own bounding box.
+    Slot positions live in the rbxm. Always read the rbxm; never guess positions from pictures.
+ 2. The game already places every slot at its old position. Never "add the old offsets again":
+    bake only (wanted position - slot position). The tool does this.
+ 3. The custom set must carry its own assembly. If EVERY custom file is centred on its own
+    bounding box, the arrangement is lost: STOP and ask (section 5).
+ 4. Units and axes are the user's facts, not yours: always ask (or confirm) the unit; confirm axes
+    when the custom model might use different axes than the old rig (section 5).
+ 5. Pairing ("which custom part syncs to which old slot") decides how the part MOVES and what wrap
+    it shows. If it is not obvious, STOP and ask (section 4, templates in section 13).
+ 6. Only the "v" coordinates and "vn" normals change. Faces, vt, vertex colours stay as they are.
+ 7. Verify before delivering (section 9). Offer the user screenshots as a feedback loop.
+ 8. Never claim colours/animation will be right; say what you assumed and ask for a screenshot.
+
+CHECKLIST
+ [ ] 1. Collect inputs (section 1): old rbxm, custom OBJ set, pairing; optional old OBJ set.
+ [ ] 2. Extract tools (section 8). Run `rbxm_dump.py old.rbxm` and read the slot list + hierarchy.
+ [ ] 3. Run the identity self-test (section 9.1) once per environment/rig to prove the tools work.
+ [ ] 4. Run `place_custom.py --suggest` to see slots next to custom files; inspect custom OBJs (section 5).
+ [ ] 5. Ask about anything unclear: unit, axes, anchor, pairing, duplicates, moving parts (section 13).
+ [ ] 6. Decide anchor and shift (section 6). Default anchor = custom body's centre on old body slot.
+ [ ] 7. Run `place_custom.py`; read the VERIFY block; run `preview_custom.py` and compare pictures.
+ [ ] 8. Deliver the output OBJs + a short table (template 13.4). Tell the user which old slots are
+        left unused (they must hide those old meshes themselves).
+ [ ] 9. Offer screenshots; adjust unit / shift / pairing from them (section 9.3).
+
+-------------------------------------------------------------------------------------
+0. VOCABULARY
+-------------------------------------------------------------------------------------
+ old rig / old rbxm    the existing weapon model; its parts keep their positions in game.
+ slot                  one MeshPart of the old rig. Its old mesh id (the number in RenderMesh_<id>.obj)
+                       is how the mesh replacement is addressed. "syncs to" = the slot a custom part is drawn in.
+ old OBJs              RenderMesh_<id>.obj exports of the old meshes (optional help, see section 1).
+ custom set            the user's own OBJ files, assembled in one shared coordinate system.
+ body slot             the reference slot (usually the receiver). All offsets are measured from its centre.
+                       The user names it; otherwise ask.
+ custom body           the custom file that is paired with the body slot.
+ S_old                 studs per old mesh unit = MeshPart.Size / InitialSize (both stored in the rbxm).
+ c                     studs per custom unit (--unit).
+ A                     3x3 axis map from custom axes to the old rig's local axes (--axes).
+ anchor, Q, u0         where the custom model sits relative to the old rig (section 6).
+ O_i                   offset of slot i's centre from the body slot's centre, in studs, in the body's local axes.
+
+-------------------------------------------------------------------------------------
+1. WHAT THE USER GIVES YOU
+-------------------------------------------------------------------------------------
+ REQUIRED
+  (a) the old weapon rbxm
+  (b) the custom OBJ set (one file per custom part, assembled, transforms applied)
+  (c) which custom part goes to which old slot ("syncs to"). Old slots are named by old mesh id.
+      Several custom parts may share one slot (they are merged into one file); a slot may be unused.
+ STRONGLY RECOMMENDED
+  (d) the old OBJ set (RenderMesh_<id>.obj of the old weapon). Not needed for the maths (the rbxm
+      stores InitialSize), but it lets you recognise slots by shape, cross-check S_old and run the
+      identity self-test. Ask for it; carry on without it if the user has none.
+ THE USER SHOULD ALSO TELL YOU (or you ask): the unit of the custom OBJs; which custom file is the body;
+  where the custom model should sit (anchor); which parts must move on their own (bolt, magazine, ...).
+ Files land in the upload folder (claude.ai: /mnt/user-data/uploads/); do not rely on upload order.
+ Custom files may have any names (e.g. bc_body.obj). Keep them: output files keep the name of the
+ first custom file placed in each slot, so the user's own mapping keeps working.
+
+-------------------------------------------------------------------------------------
+2. HOW THE GAME BEHAVES (the model the method relies on)
+-------------------------------------------------------------------------------------
+ VERIFIED on the example files
+  V1. Old RenderMesh OBJs are centred on their own bounding box (12 of 12 checked).
+  V2. The mesh asset id stored in the rbxm equals the number in the RenderMesh_<id>.obj file name.
+  V3. The rbxm stores InitialSize (the mesh's original size) for every MeshPart, and
+      Size / InitialSize is the same on all three axes (within 0.4%): 2.5108 studs per unit for the example rig.
+  V4. All weapon parts of the example share one rotation (rotation id 14).
+ INFERRED from the user's in-game screenshots over a long job (working model, confirm with screenshots)
+  M1. The game swaps only the mesh shown on each slot; slot position, rotation and animation stay.
+  M2. A replacement mesh is drawn at the old rig's scale: S_old studs per mesh unit.
+  M3. Vertex coordinates are honoured: a translation baked into the vertices moves the mesh
+      relative to its slot (it worked repeatedly).
+  M4. Slots belong to groups. In the example rig Body/ is static; Bolt/, Magazine/ and ReloadMagazine/
+      are sub-models that animate separately. A part drawn in a moving slot moves with it.
+  M5. The wrap/skin look is a property of the SLOT, not of the mesh. In one wrap the example slots
+      showed: 14652718299 gradient, 12613284529 gradient, 12613283355 gradient, 12613284249 black,
+      12613284036 black, 12613284768 black. The slots' rbxm base colours were (30,30,30) for the three
+      gradient slots and (255,141,75), (217,120,64), (17,17,17) for the black ones. That fits
+      "slot colour decides the wrap look" but it is a hypothesis from one skin; other skins may differ.
+      The rbxm contains no textures (TextureContent is empty), so colours need screenshots.
+
+ THE FORMULA (this is the whole method)
+   wanted position of a custom vertex u, in the body's local axes, in studs:
+        X = Q + shift + c * A * (u - u0)
+   on screen the game draws a vertex v' of slot i at:   O_i + S_old * v'
+   so write:   v' = ( X - O_i ) / S_old
+   normals:    n' = normalise( A * n )
+ c is explicit, so NO extra "compensation" factor is needed in this job (unlike the two-rig guide).
+
+-------------------------------------------------------------------------------------
+3. READING THE RBXM  (some AIs cannot; here is how) (user here) skill issue lmao
+-------------------------------------------------------------------------------------
+ Binary .rbxm starts with the bytes "<roblox!"; chunks (INST/PROP/PRNT/META/END) are LZ4-compressed
+ with byte-interleaved, zig-zag / rotated number encodings. Do not read it as text.
+ If you can run Python: Appendix A (rbxm_dump.py), no dependencies:
+     python3 rbxm_dump.py old.rbxm
+ Example line:
+   20 MeshPart  Assault Rifle/Body/MeshPart pos=(-579.9850,5.7610,-0.9969) rot_id=14 size=(5.2823,1.4584,0.6251) mesh=12613284249 initial=(2.1038,0.5809,0.2490) studs_per_unit=2.5108 color=(255, 141, 75)
+ What each field is: pos = slot centre in the world; rot_id = rotation (2 identity, 14 verified: local +x ->
+ world +z); size = drawn size; mesh = old mesh id; initial = original mesh size; studs_per_unit = S_old;
+ color = base colour. "Part ... Primary" is the weapon's anchor part; Attachments hang off it.
+ Hierarchy shows the groups: Body/, Bolt/, Magazine/, ReloadMagazine/ (these last three animate).
+ Fallbacks when you cannot parse:
+   1. Ask the user to export .rbxmx (XML) from Studio (right-click model > Save to File, XML type if
+      offered). It stores explicit CFrame matrices (R00..R22) in plain text.
+   2. Ask the user to paste Appendix E (Lua) into Studio's command bar with the model selected and paste
+      the printed lines back (standard Roblox API; not run in the environment where this guide was written).
+   3. The dumper now knows all 24 ids (Appendix A); ids 2, 14, 20, 32 are proven on real rigs, the
+   rest only mathematically (Part II.8). An id not in the table still shows UNKNOWN_ROT_ID: do not guess.
+ Convention: world = M * local; columns of M are the part's Right, Up, Back vectors. Offsets in the body's
+ local axes = M_body^T * (P_part - P_body). Old mesh OBJ axes = the part's local axes (example: -x toward
+ the muzzle, +x toward the stock, +y up, z sideways).
+
+-------------------------------------------------------------------------------------
+4. PAIRING: WHICH CUSTOM PART SYNCS TO WHICH SLOT
+-------------------------------------------------------------------------------------
+ Ask the user for the pairing. If they leave it open, propose one and get it confirmed (template 13.2).
+ Rules to propose from:
+  - Role: receiver/main body -> body slot; handguard/rails/barrel/stock -> the other Body/ slots;
+    magazine -> Magazine/ slot; bolt/charging handle -> Bolt/ slot. Use the hierarchy names and sizes.
+  - Movement: a custom part drawn in a moving slot moves with that group (bolt slides, magazine drops).
+    A part that should stay fixed to the weapon must go into a static Body/ slot. Never decide this
+    silently: ask "should the magazine/bolt move on its own or stay fixed to the body?".
+    (In a past job "the bolt and mag move separately from the body" was a fact about the rig, not a
+    request to merge them; assuming the wrong meaning produced duplicate parts. Ask.)
+  - Look: the wrap look follows the slot (M5). If a piece must be black but its slot shows a
+    gradient (or the reverse), move it to a slot with the wanted look in the same group, or swap
+    two parts between two slots of the same group. Say that colours are a prediction.
+  - Many custom parts, few slots: several custom files can share a slot (one output file per slot).
+    Put parts with the same wanted look and the same movement into one slot.
+  - Few custom parts, many slots: the unused slots keep drawing their OLD meshes. Tell the user which
+    slots are unused; hiding them is the user's job (they do it in their own tool).
+  - A mesh id used by two parts (example: Magazine/ and ReloadMagazine/ share 12613284529 and
+    12613284768): the tool stops. Ask which part is the normal one; the replacement applies to all copies
+    that use that mesh id. That is correct when the copies sit in the same relative place in their
+    sub-models (true for the reload magazine); otherwise ask.
+  - The slot only needs to be one of the old rig's mesh ids; the old OBJ's shape does not matter.
+ Custom parts that have no slot cannot be shown; slots with no custom part show the old mesh. Report both.
+
+-------------------------------------------------------------------------------------
+5. CHECKING THE CUSTOM OBJ FILES
+-------------------------------------------------------------------------------------
+ Run `place_custom.py ... --suggest` and look at each custom file's bounding box size and centre.
+ 5.1 Assembled or centred? If the files' bbox centres differ from each other and from 0, they carry
+     their assembly (good). If EVERY centre is ~0 (the tool stops), the arrangement is lost (the files
+     look like old RenderMesh exports). Ask for an assembled export (one coordinate system, "apply all
+     transforms"), or for each part's offset in studs.
+ 5.2 Unit. Ask: "what does 1 unit mean in your files?" Typical answers:
+       studs        -> --unit studs
+       same as the old RenderMesh OBJs (the user edited/extended the old meshes keeping their scale)
+                    -> --unit old-mesh   (1 unit = S_old studs)
+       meters/other -> a number of studs per unit, e.g. --unit 3.571 (1 metre ~ 3.571 studs) ONLY if the user says so.
+     The tool prints a size hint (custom body vs old body slot). It is a hint, never an answer.
+ 5.3 Axes. The old rig uses its own local axes. If the custom model uses different axes (Blender
+     Y-up/-Z-forward, Z-up, ...), give --axes. The three items say which custom axis (with sign)
+     supplies the old rig's local x, y, z. Example: old x from custom z, old y from custom x, old z from
+     custom y -> --axes z,x,y. Only proper rotations (determinant +1) are accepted; a mirror is refused
+     (it would flip the faces): ask the user. Check using features: the barrel axis is the longest
+     axis; the grip points toward -y (down); in the example the muzzle is at -x.
+     Compare with the preview pictures (section 9).
+ 5.4 Other: files with no faces/vertices, quads (kept as they are), negative indices (converted),
+     vertex colours (kept), mtllib/usemtl/o/g lines (dropped on output; harmless for mesh replacement).
+     Keep triangle counts reasonable: a 3 986-vertex / 2 180-face merged slot worked in the example.
+
+-------------------------------------------------------------------------------------
+6. ANCHOR AND SHIFT  (where the custom weapon sits on the old rig)
+-------------------------------------------------------------------------------------
+ There is no target rig, so you must say which point of the custom model goes where on the old rig.
+ --anchor custom-body  (default)  the bounding-box centre of the custom body file is placed on the
+                       old body slot's centre; every other custom part keeps its position relative to the
+                       custom body. Use when the model's absolute position in its source file is arbitrary.
+ --anchor origin       the custom files' (0,0,0) is placed on the old body slot's centre. Use when the user
+                       built the model around a deliberate origin (e.g. receiver centre at 0,0,0).
+ --anchor primary      the custom (0,0,0) is placed on the old weapon's Primary part (the point the game
+                       holds and animates the weapon by). Use when the user's origin is the grip/hold point.
+ --shift sx,sy,sz      extra nudge in studs, in the OLD body's local axes (x barrel, y up, z side).
+ The tool prints where the custom origin lies relative to the custom body: use that to explain the choice.
+ If the user has no preference, use the default, say so, and invite correction by screenshot.
+ Sight alignment is NOT done by place_custom.py. Do it with refit_set.py (Part II.5): users expect it.
+
+-------------------------------------------------------------------------------------
+7. THE STEPS (what place_custom.py does; do the same by hand if you cannot run it)
+-------------------------------------------------------------------------------------
+ 1. Parse the rbxm; find the body slot and every mapped slot by old mesh id (--pick for duplicates).
+ 2. All mapped slots must share the body's rotation, else stop and ask.
+ 3. S_old = median of Size/InitialSize over the mapped slots and body (fallback: Size / old OBJ bbox).
+ 4. O_i = M_body^T * (P_slot_i - P_body) for each slot (studs).
+ 5. Q = 0 (anchors custom-body/origin) or M_body^T * (P_primary - P_body) (anchor primary).
+ 6. c from --unit; A from --axes; u0 = custom body bbox centre (anchor custom-body) or (0,0,0).
+ 7. For every custom file: X = Q + shift + c*A*(u-u0); v' = (X - O_slot)/S_old; n' = normalise(A n).
+    Files mapped to one slot are concatenated (indices re-based) into one OBJ.
+ 8. Verify from the written files: bbox centre * S_old + O_slot must equal the wanted centre.
+
+-------------------------------------------------------------------------------------
+8. RUNNING THE TOOLS
+-------------------------------------------------------------------------------------
+ Needs Python 3 and numpy (matplotlib only for preview_custom.py). Extract the appendix files:
+   python3 - <<'PY'
+   import re
+   t = open('CUSTOM_SET_SLOT_PLACEMENT_GUIDE.txt').read()   # use the actual file name of this guide (e.g. ..._2_.txt)
+   for m in re.finditer(r'^#### BEGIN FILE: (\S+)\n(.*?)^#### END FILE: \1\n', t, re.S | re.M):
+       open(m.group(1), 'w').write(m.group(2)); print('wrote', m.group(1))
+   PY
+ Inspect the rig and the custom set:
+   python3 rbxm_dump.py old.rbxm
+   python3 place_custom.py --old-rbxm old.rbxm --custom-dir CUSTOM --suggest
+ Place (example; --map FILE=OLDMESHID, many files may share one id; first body mapping = reference):
+   python3 place_custom.py --old-rbxm assault_rifle.rbxm --custom-dir CUSTOM --out OUT --unit studs \
+      --anchor custom-body --custom-body body.obj --body-slot 12613284036 \
+      --map body.obj=12613284036 --map rails.obj=14652718299 --map bones.obj=14652718299 \
+      --map mag.obj=12613284768 --map mag_inner.obj=12613284529 --map bolt.obj=12613283355 \
+      --pick 12613284529=5 --pick 12613284768=6 --old-objs OLDOBJS --report OUT/report.json
+ Options: --axes x,y,z (default) | --anchor custom-body|origin|primary | --shift sx,sy,sz |
+   --primary-name Primary | --allow-centered | --old-objs DIR (optional cross-check).
+ The tool exits with "STOP: ..." (exit code 2) when a human decision is needed.
+ Pictures: python3 preview_custom.py OUT/report.json --custom-dir CUSTOM --out-dir OUT --png check.png
+ Write to an outputs folder; never overwrite the user's uploads. Deliver with the file-sharing tool of your environment.
+
+-------------------------------------------------------------------------------------
+9. CHECKING YOUR WORK
+-------------------------------------------------------------------------------------
+ 9.1 Identity self-test (proves the tools + this rig; do it once, takes seconds). Needs only the old rbxm
+     and the old OBJs (Appendix D):
+       python3 selftest_identity.py build --old-rbxm old.rbxm --old-objs OLDOBJS --body-slot BODYID \
+            --ids ID1,ID2,... --pick OLDID=INSTANCE --out ST_CUSTOM
+       (run the place_custom command it prints, with --out ST_PLACED)
+       python3 selftest_identity.py compare --old-objs OLDOBJS --placed ST_PLACED --ids ID1,ID2,...
+     Placing the old rig on itself must give back the old OBJs (differences < 0.0001). Result on the
+     example rig: every part 0.000000, "SELF-TEST PASSED". If it fails, do not continue.
+ 9.2 Always: read the VERIFY block (centre errors < 0.0005 studs); compare the two rows of the
+     preview picture (they must be identical); count vertices/faces per slot file = sum of its custom files.
+ 9.3 Optional screenshots (you may ask; say exactly what you need):
+     - CURRENT RESULT: old weapon with the new meshes in game, a straight side-on view (no tilt) and,
+       if relevant, the aim-down-sights view.
+     - DESIRED RESULT: the custom model as it looks in the 3D program (side view) or in game.
+     Reading them: whole weapon too big/small -> unit wrong: new_unit = old_unit * (wanted size / seen size);
+     weapon rotated or mirrored -> --axes; every part shifted the same way -> --shift or anchor;
+     ONE part off -> its pairing or its file's coordinates; doubled parts -> an unused old slot is still
+     visible (user must hide it) or a custom file was also mapped separately; colours wrong -> slot look (M5),
+     move the part to another slot of the same group; part moves wrongly -> wrong group (M4).
+     To estimate a shift from a picture, calibrate pixels per stud using a part of known size from the
+     rbxm in the same picture, view side-on; treat the result as approximate and iterate with --shift.
+
+-------------------------------------------------------------------------------------
+10. WORKED EXAMPLE (SYNTHETIC, built from real numbers; it is a self-consistency test, not a real custom model)
+(user here) (basically make believe example lolololol)
+-------------------------------------------------------------------------------------
+ Old rig: assault_rifle.rbxm ("Assault Rifle"). S_old = 2.5108 (spread 2.5030..2.5128).
+ Slots and base colours (inst id, path, old mesh id, size in studs, colour):
+   22 Body/MeshPart   12613284036  2.083 x 1.426 x 0.529  (217,120,64)   body slot
+   20 Body/MeshPart   12613284249  5.282 x 1.458 x 0.625  (255,141,75)
+   21 Body/MeshPart   12613283569  1.677 x 0.244 x 0.562  (76,78,88)
+   29 Body/MeshPart   14652718299  7.702 x 1.986 x 0.808  (30,30,30)
+    5 Magazine/       12613284529  1.080 x 1.509 x 0.453  (30,30,30)   (copy 9 in ReloadMagazine/)
+    6 Magazine/       12613284768  0.749 x 1.138 x 0.403  (17,17,17)   (copy 10 in ReloadMagazine/)
+    2 Bolt/           12613283355  0.175 x 0.175 x 0.352  (30,30,30)
+ Offsets of the slots from the body slot, studs (x barrel, y up, z side):
+   12613284249 (-0.003, 0.493, 0)   14652718299 (-0.968, 0.673, 0)   12613284529 (-0.692,-0.114, 0)
+   12613284768 (-0.621, 0.008, 0)   12613283355 (-0.963, 1.095, 0.261)
+ Synthetic custom set (6 files: body, rails, bones, mag, mag_inner, bolt) built by taking six
+ finished meshes of another rifle, converting them to studs and adding their assembly offsets, so the
+ expected answer is known. Custom unit = studs; axes identical; the body is at the origin.
+ Test 1 (one custom file per slot; body.obj->12613284036, rails.obj->14652718299, bones.obj->12613284249,
+   mag.obj->12613284768, mag_inner.obj->12613284529, bolt.obj->12613283355; --anchor origin):
+   result equals the independent weapon-swap tool's output to within 0.00002 units. VERIFY lines:
+     rails.obj    centre [-0.919  0.215  0.   ]  size [7.704 1.593 0.808]  error 0.00004
+     mag.obj      centre [-0.642 -0.376  0.   ]  size [1.08  1.509 0.453]  error 0.00005
+     bolt.obj     centre [-0.913  0.833  0.26 ]  size [0.176 0.176 0.352]  error 0.00005
+ Test 2 (bones.obj also mapped to 14652718299): one output file for that slot, 3 818 vertices =
+   356 + 3 462; the bones block equals the single-slot result shifted by (O_bones - O_rails)/S_old.
+ Test 3 (custom files rotated to other axes and translated by (10,3,-2)): with --axes z,x,y and
+   --anchor custom-body the output is identical (difference 0.000000) to Test 1.
+ Test 4 (--anchor primary): everything moves by the Primary part's offset from the body slot, 0.5994 studs
+   along x. Test 5 (stop conditions): missing --unit, duplicate old mesh id without --pick, a mirror in
+   --axes, all-centred custom files and a missing file all stop with a clear "STOP:" message.
+ Test 6 (identity, section 9.1): PASSED.
+ Hand check of one number: rails slot 14652718299 has O = (-0.968, 0.673, 0); the custom rails part is
+ wanted at X = (-0.919, 0.215, 0) (its bbox centre) so the written bbox centre is ((-0.919+0.968)/2.5108,
+ (0.215-0.673)/2.5108, 0) = (+0.0195, -0.1824, 0) units, i.e. the written mesh is centred +0.0195 along x and
+ -0.1824 along y from its slot's centre. The tool prints the same.
+
+-------------------------------------------------------------------------------------
+11. MISTAKES ALREADY MADE IN RELATED JOBS (do not repeat)
+-------------------------------------------------------------------------------------
+ 1. Guessing offsets from silhouettes -> read the rbxm.
+ 2. Baking the OLD offsets again on top of the game's own placement -> bake (wanted - slot position).
+ 3. Replaying offsets measured in another rig's mesh units -> work in studs, divide by S_old once.
+ 4. Telling the user the old OBJs were required -> InitialSize in the rbxm gives S_old directly.
+ 5. Reading "the bolt and mag move separately from the body" as a complaint and merging them into the
+    body slot: it created a second, duplicate set because the real bolt/mag slots still drew their old
+    meshes. Ask what the user wants for moving parts.
+ 6. Assuming a wrap colour from the mesh instead of the slot (M5).
+
+(user here) wait is claude bri' ish they keep saying colour instead of color thats funny
+-------------------------------------------------------------------------------------
+12. FAQ
+-------------------------------------------------------------------------------------
+ Q1  Do I need a second rbxm?  No. That is the point of this guide. The custom OBJs supply their own layout.
+ Q2  Do I need the old OBJs?  No for the maths. Yes for recognising slots by shape, cross-checking S_old and the self-test.
+ Q3  How do I know the unit?  Ask. The size hint compares the custom body to the old body slot but the user may have
+     made a bigger or smaller weapon on purpose.
+ Q4  The custom model is much bigger than the old weapon. Is that a problem?  No; it is drawn at the size the user
+     modelled (c studs per unit). Tell the user the final size in studs (the report lists it).
+ Q5  The custom part is much bigger than the old slot's mesh. Does it still show?  It did in the example (the new
+     body mesh, 5.38 studs long, replaced an old slot mesh 2.08 studs long and displayed fine). If parts vanish
+     when the camera moves, report it to the user.
+ Q6  Which anchor?  Default custom-body. Ask if the user's origin means something (origin / primary).
+ Q7  I have more custom files than slots.  Merge by slot (section 4); several files per slot are fine.
+ Q8  I have fewer custom files than slots.  Leave slots unused; tell the user to hide their old meshes.
+ Q9  A moving slot (bolt, magazine) holds a custom part. Will it animate correctly?  It moves like the old part
+     did; the custom part's own shape/offset is whatever the user modelled. Say this, ask for a screenshot/video.
+ Q10 Can I rotate or mirror the model?  Rotations by 90-degree axis swaps via --axes only; mirrors are refused.
+     Arbitrary rotation is not supported; ask the user to rotate it in their 3D program.
+ Q11 The custom file has vertex colours.  Kept as written (extra numbers on the v line).
+ Q12 The tool printed STOP.  Read it, ask the user, rerun.
+ Q13 No code execution.  Use the formulas in section 2/7 with numbers from an .rbxmx or the Lua output and compute
+     the new v lines yourself; you still need each custom file's coordinates. Expect it to be slow; say so.
+ Q14 Output names.  The first custom file of each slot keeps its name; the header comment lists what was merged.
+ Q15 Is the position exact?  The tool verifies the written files reproduce the wanted centres (< 0.0005 studs).
+     The in-game match is the user's check (model items M1-M3 are inferred; see section 2).
+ Q16 When in doubt?  Re-read sections 2, 4, 9, 10, 11. Then ask.
+
+-------------------------------------------------------------------------------------
+13. MESSAGE TEMPLATES
+-------------------------------------------------------------------------------------
+ 13.1 Missing inputs: "I need (1) the old weapon rbxm, (2) your custom OBJ set (assembled, one file per part),
+      (3) which custom part should sit in which old slot. The old RenderMesh OBJs are optional but helpful."
+ 13.2 Pairing: "Here are the old slots [id, name, size, group] and your parts [file, size]. I suggest
+      [file -> slot ...]. Please correct anything wrong. Also: should the magazine and bolt move on their own
+      (so they go into the moving slots) or stay fixed to the body?"
+ 13.3 Facts to confirm: "What does 1 unit mean in your files (studs / same as the old OBJs / other)? Which
+      way is the barrel pointing and which way is up in your model? Which file is the body? Where is your
+      model's origin meant to be (receiver centre / grip / nothing special)?"
+ 13.4 Delivery: files done; unit, axes, anchor and shift used; final size of the body in studs; table
+      file -> slot -> offset; slots left unused (must be hidden); assumptions (pairing, anchor, wrap look by
+      slot); remaining risks (M1-M3 inferred, animated slots); ask for screenshots (section 9.3).
+ 13.5 Screenshots: "Could you send a straight side-on screenshot of the result in game and one of the model
+      in your 3D program in the same pose? I can then correct size, position or pairing."
+
+END OF PART I. Continue with PART II (field notes from a real run), then the appendices.
+Appendix code: A-E tested on the synthetic example rig; A (updated), F and G tested on the Wildcat/dartcat job.
+
+
+
+=====================================================================================
+ PART II - FIELD NOTES FROM A REAL RUN (Wildcat rig + "dartcat" custom set)
+ READ THIS BEFORE USING THE PART I CHECKLIST. Where Part II and Part I disagree, Part II wins.
+(user here) i need a better name then dart cat plssssss (ignore this, do ur work lil bruh)
+=====================================================================================
+[CORRECTED 10 Dec 2026] Part II was written while the dartcat's magazines were still broken (too long, clipping into the gun).
+ Everything derived from them is wrong or obsolete: the scale 1.29 (it used the mag thickness; the right cue is the z separation of
+ the two mag centres, scale 1.889), the claim that big size + sights + pivot cannot all be met (they can, II.14 / III.0), and every
+ Wildcat result figure below. Each is marked [CORRECTED] where it appears; Part III has the corrected procedure.
+
+II.0 WHY THIS PART EXISTS
+ Part I was written from theory and from a synthetic self-consistency test. The first real job (an earlier agent
+ followed Part I on a different rig, "Wildcat", with a custom set "dartcat") produced files that the user rejected:
+ "all of the objs are much too small, it is not lined with the sights, and the jungle mag is offset really high,
+ so when you flip the mag upside down it floats under the gun". Everything below is what was learned fixing that job.
+ Part I was NOT wrong about the maths of slot placement (it is exact); it was incomplete about WHERE the weapon should
+ sit (size, sights, animated pairs) and about tool gaps (rotation ids). Numbers quoted are from the Wildcat job.
+
+II.1 THE CASE RECORD
+ Inputs: wildcat.rbxm (Model "Wildcat": Body/ with 3 MeshParts + a charm sub-model, Magazine/ with 3 MeshParts and a
+ Part "Primary"), 4 old RenderMesh OBJs, and the earlier agent's 4 PLACED files (dartcat_body / accents / magup / magdown,
+ header line "# slot <id> (<path>): <name>", vertex colours on the v lines). The user's ORIGINAL custom files were not
+ available. All 9 MeshParts had rotation id 20 and the Primary parts id 32: both unknown to the Part I dumper.
+ Rig facts: S_old = 1.0000 (Size == InitialSize, so old OBJs are already in studs); old gun 3.07 studs long, body slot
+ 2.66 x 0.84 x 0.27; attachments (world): _muzzle (-1.541, 3.283), _grip (0.537, 2.874), _aim_lookat (-1.079, 3.658),
+ _aim_position (2.074, 3.680), all with z = -0.019 (the weapon centreline). Magazine/Primary (the flip pivot) at
+ (-0.377, 2.372, -0.081) = the midpoint of the two mag slots (-0.418, 2.537, -0.019) and (-0.338, 2.207, -0.143).
+ What was wrong with the placed files, and why:
+  1. TOO SMALL. 1 custom unit had been taken as 1 stud with the default anchor. Body 2.27 x 0.73 x 0.23 vs the old body
+     slot 2.66 x 0.84 x 0.27; mags 0.35 x 0.58 x 0.10 vs old 0.44 x 0.86 x 0.12. Nobody had established the unit (Rule 4).
+  2. NOT LINED WITH THE SIGHTS. The default anchor (custom body centre on the old body slot centre) knows nothing about
+     sights. The new sight tips were at y = 3.45; the rig's aim line is y = 3.67: 0.22 studs too low.
+  3. JUNGLE MAG FLOATS WHEN FLIPPED. The rig flips both mag slots 180 degrees about Magazine/Primary. The placed mags were
+     centred 0.365 above that pivot, so a flip threw them 0.73 studs down: under the gun. In addition the two placed mags
+     (up / down) sat at the SAME x,y (only 0.066 apart in z), but the rig expects them symmetric about the pivot.
+
+II.2 WHAT WAS DONE, STEP BY STEP (so it can be repeated)
+  1. Dumped the rbxm. Rotation ids 20 and 32 were UNKNOWN. Added the full 24-entry table to rbxm_dump.py (Appendix A).
+     id 20 = ((-1,0,0),(0,1,0),(0,0,-1)): 180 deg about Y (mesh +x points to world -x). id 32 = ((0,0,1),(0,1,0),(-1,0,0)).
+     Proof they are right: the _muzzle attachment (world -x end) lands at the end of the old gun mesh that has the muzzle,
+     and the aim attachments land on the old sights (old sight posts rise to y = 3.73 around the 3.67 line). With identity
+     instead of id 20 the old gun renders backwards and detached. ALWAYS do this picture test (check_set.py --png).
+  2. Recovered the assembled weapon from the PLACED files by inverting the formula: X_world = M_slot * (S_old * v') + P_slot
+     (Part I section 2 formula, solved for X). The recovered body and accents overlapped coherently, so the earlier
+     agent's relative positions were trustworthy; only size/anchor/pivot were wrong. (So a bad placement is repairable
+     WITHOUT the original custom files. See II.7.)
+  3. Rigid-fit test between the two mag files (Kabsch): magdown = magup rotated EXACTLY 180 deg about world z (residual 0.00000),
+     centroids identical in x,y, 0.066 apart in z. Meaning: the user modelled one mag in its two orientations.
+  4. Studied the rig's Magazine model: slot B = slot A rotated 180 deg about z through the pivot, shifted -0.1245 in z
+     (= exactly one old mag thickness, 0.1246); B - A = (0.08, -0.33) is along the old mag's own axis. I.e. the rig is a
+     jungle clip: two mags side by side (z), one pointing the other way, hanging along the mag axis, flipped about their midpoint.
+  5. Chose the scale (II.4): s = 0.1245 / 0.0963 = 1.29 (new mag thickness becomes the rig's mag spacing).
+     [CORRECTED] WRONG CUE. 0.0963 is the z thickness of ONE custom mag; the two custom mags overlap and are only 0.0659 apart in z
+     (centre to centre). The scale that makes the pair match the rig is 0.1245 / 0.0659 = 1.889. At 1.29 the weapon stayed too small.
+  6. Sights (II.5): top profile of the assembly: front post tip 3.459, rear sight tops 3.43-3.45 -> sight tip height 3.45.
+     Aim line = mean of the two aim attachments = 3.669. Put the tips 0.04 above it (old sights stood ~0.06 above).
+     ty = (3.669 + 0.04) - 1.29 * 3.45 = -0.7415. z: scale about the centreline (z = -0.019) so the weapon stays centred.
+  7. Jungle pair (II.6): mag A stays seated in the well (user's modelled insertion depth, 0.27 studs). Mag B is re-placed at
+     2*P - A in x,y and A_z - 0.1245 in z. Gun slid in x (tx = -0.001) so that B - A runs along the mag axis (a straight pair).
+  8. Wrote slot-space files: v' = M^T (X' - P_slot) / S_old. Only the x y z of v lines changed; vt, vn, faces, colours untouched
+     (uniform scale + translation leave normals valid).
+  9. Verified from the written files: sizes x1.29 on all three axes, sight tops 3.68-3.72 against aim line 3.669, gun x range
+     -2.09 .. 1.61 (old gun -1.54 .. 1.53, eye at 2.07), flip test: flipped B equals A with error 0.00000, a picture of
+     before / after / flipped. Listed the unused slots (II.9).
+ Result: body 2.93 x 0.94 x 0.30, accents 3.60 x 1.03 x 0.27, mags 0.45 x 0.74 x 0.12; T = (-0.001, -0.742, 0.006); mag A centre
+ (-0.220, 2.789, -0.019), mag B centre (-0.535, 1.955, -0.143), pivot (-0.377, 2.372, -0.081).
+ [CORRECTED] OBSOLETE: these numbers belong to scale 1.29 and the broken (too long) dartcat mags. See III.1 for the s = 1.889 result.
+
+II.3 NEW AND CHANGED RULES (added to the GOLDEN RULES)
+  9. SIZE IS NOT FREE. The unit is the user's fact (Rule 4) but when they cannot say, do not default to "studs" silently:
+     collect the cues in II.4, say which one decided, give the result in studs and name the single number that rescales it.
+ 10. [CORRECTED: a default, not a law; with the pair-separation scale the sights land nearly on the line for free, and one user said
+     "it is ok if the sights don't align". Ask which matters more (III.0.4).] SIGHTS ARE PART OF THE JOB. Part I said "no sight alignment". Wrong for real users: first-person ADS lines the camera up
+     with the rig's aim attachments. Always read _aim_position / _aim_lookat (rbxm_dump.py prints their WORLD position) and
+     put the custom sights on that line (II.5).
+ 11. ANIMATED SLOT GROUPS HAVE PIVOTS. A moving group (magazine, bolt, ...) rotates/slides about a pivot stored in the rbxm
+     (a Part named Primary inside the group's Model). A custom part drawn in such a slot must be placed so the animation makes
+     sense around THAT pivot, not just so the rest pose looks right (II.6).
+ 12. A PLACED SET IS INVERTIBLE. Never throw away someone else's placed OBJs and demand the originals: recover the world
+     assembly (II.7) and re-fit it with refit_set.py.
+ 13. ROTATION IDS: use the full table (Appendix A). Treat an id as proven only after the muzzle/aim picture test.
+ 14. CHECK THE MESH BUDGET. Roblox limits triangles per mesh (as far as known ~21,844; confirm the current figure). The
+     Wildcat set had a 28,914-triangle body slot. check_set.py reports triangle counts. Tell the user; do not silently decimate.
+ 15. LOOK AT PICTURES, NOT ONLY NUMBERS. Every earlier number looked fine ("centre error < 0.0005") while the weapon was
+     wrong, because Part I's verification only proves the OBJs reproduce the intended coordinates, not that the intent is right.
+ 16. SAY WHAT YOU COULD NOT TEST (in-game animation, wrap look, camera clipping) and ask for screenshots.
+
+II.4 CHOOSING THE SCALE WHEN THE UNIT IS UNKNOWN
+ Collect every cue, compute the scale each one implies (new_size_in_studs_at_s1 vs target), and compare:
+   cue                                                   Wildcat value
+   body bbox vs old body slot bbox (all 3 axes agree?)   x1.17 / 1.15 / 1.16  (agreeing axes = a deliberate match)
+   accents bbox vs old black slot                        x1.10 (length) / 1.35 (height) / 1.37 (z)  (disagree)
+   rig-intrinsic spacing (mag slot z offset / mag z)     x1.29  (0.1245 / 0.0963)  <- strongest: it is a hard number in the rig
+                                                         [CORRECTED] use the z SEPARATION of the two mag centres, not the thickness:
+                                                         0.1245 / 0.0659 = x1.889 (the value that worked; thickness gave 1.29, too small)
+   mag height / width vs old mag mesh                    x1.49 / 1.27
+   sights on aim line AND mag centre on the pivot        x1.87 (both together is impossible without a giant gun)
+                                                         [CORRECTED] not impossible: x1.87..1.89 satisfies BOTH (it agrees with the spacing cue)
+   grip / muzzle attachments at s = 1                    matched (by coincidence; not a reason to keep s = 1)
+ Method: prefer a rig-intrinsic cue (spacing of paired slots, bolt travel, hand/grip attachments) over bounding-box guesses;
+ use bbox cues as a sanity range (the final weapon should be within about -10 % .. +40 % of the old weapon's overall length
+ unless the user says otherwise); never pick a scale that puts the stock behind the camera (_aim_position x) or the sights
+ outside the aim line. If the cues span more than a factor 1.25 and none is rig-intrinsic: ASK, offering the candidates
+ as tappable options. "Much too small" from a user means: compared with the OLD gun in the same view. Re-measure against the
+ old gun, not against an absolute number. The fix is always re-run with one number (--scale), so state it.
+
+II.5 ALIGNING THE SIGHTS
+  a. python3 rbxm_dump.py old.rbxm  -> read the world position of _aim_position and _aim_lookat (eye and look-at). The aim line is
+     the line through them (usually flat; use the mean y) at the weapon centreline z.
+  b. python3 check_set.py ... --profile <the non-magazine files>  prints the highest vertex per 0.1 stud of x. The sights are
+     the peaks (front post, rear sight/dot). Take the sight tip height of the user's model (mean of front and rear tips).
+  c. Put the tips ~0.04 above the line (old sights ~0.06). Red dot / holo: put the optical centre ON the line. Scope: put the
+     scope axis on the line and ask the user. Flip-up sights: use the raised state.
+  d. Translate in y only (and z to the centreline); never rotate. The sight line of a real model may not be level; the game's
+     aim line is level, so split the difference and tell the user the residual (Wildcat: front 3.72, rear 3.68-3.71 vs 3.669).
+  e. Side effects to report: muzzle attachment (flash/tracer origin) no longer coincides with the barrel end (Wildcat: suppressor
+     tip 0.55 studs past _muzzle); hand/grip attachments may be off by a fraction of a stud; stock end vs the eye x.
+
+II.6 ANIMATED PAIRS (jungle / dual mags; anything that flips or swaps)
+  Rig geometry to verify first (refit_set.py prints it): pivot part Primary at the midpoint of the two slots; slot B = slot A
+  rotated 180 deg about z through the pivot, plus a z shift. If the midpoint is not the pivot, or B-A is not of that form: STOP
+  and ask how the group animates (maybe it slides or rotates about another axis).
+  THE RULE: the flip maps a point X to 2P - X in x,y. For the flipped mag B to land where mag A rests, A and B must satisfy
+     X_A + X_B = 2 * P   (x and y),  and  z_B = z_A + (z_slotB - z_slotA).
+  B must be A turned 180 deg about z (the user's "magdown" = "magup" rotated 180 deg). refit_set.py checks this (Kabsch residual).
+  [CORRECTED: the gap/overlap figures below came from the broken long mags; with the real pair (clipped, 0.0659 apart in z) the pair
+  simply straddles the pivot once G = C - s*m is applied (III.0.2).]
+  Consequences: (1) the pair centre is the pivot, so the mag seated in the well can only be 2*|A - P| from its partner: the
+  further the well is from the pivot, the bigger the gap between the two mags (Wildcat: A is 0.415 above P, so B hangs 0.83
+  below A; mags are 0.74 high so ~0.1-0.27 gap in side view). (2) Bigger scale shrinks the gap (A - P falls as the gun is
+  scaled up about the aim line) but moves the stock toward the eye. (3) Do NOT cheat by sliding mag A out of the well to close
+  the gap unless the user agrees. (4) Collinear option: slide the gun in x so that B - A lies along the mag's own axis (found
+  by PCA of the mag's xy). Skip with --no-collinear. (5) Flip test after writing: flipped B must equal A (error ~0).
+  Single moving mag (no partner): the pivot rule is the same, ask what it rotates about. Bolts/sliders: the custom part moves
+  along the OLD bolt's direction; ask the user which way the custom bolt should travel and keep it in a slot whose group
+  already moves that way.
+
+II.7 RECOVERING FROM SOMEONE ELSE'S PLACED OUTPUT (no originals)
+  Placed OBJs are not "centred on their bbox": their bbox centres carry the offset from the slot. The world assembly is
+     X = M_slot * (S_old * v) + P_slot            (M from the rotation id; S_old from Size / InitialSize)
+  Render it (check_set.py --png). If the assembly looks like the intended weapon (parts overlap, muzzle at the muzzle end), keep
+  its relative layout and only fix size / anchor / pivot with refit_set.py. If parts do not fit each other, the earlier
+  agent mis-handled rotation or axes: check the rotation id first, then --axes, then mirrors (a mirrored layout is only
+  visible in the TOP view, x-z). If the assembly is hopeless, ask for the originals (assembled export, "apply transforms").
+  The header comment "# slot <id> (<path>): <file>" in placed files tells you the earlier slot pairing; keep it unless wrong.
+
+II.8 ROTATION IDS AND DIFFERENT SLOT ROTATIONS
+  Full table in Appendix A (24 axis-aligned orientations). Proven by geometry so far: 2, 14, 20, 32. Others satisfy
+  orthonormal + det +1 only. Test an unproven id: run check_set.py --png and look at the old OBJs in world: muzzle attachment
+  must touch the muzzle end, the aim line must cross the sights. A CFrame with id 0 stores a full explicit matrix (decoded).
+  place_custom.py still refuses slots rotated differently from the body (Part I step 2). refit_set.py works in world space
+  with each slot's own matrix, so a rig with mixed rotations is fine there: place with place_custom per rotation group, or
+  go through world coordinates yourself with X = M * (S_old v) + P.
+  Parts with a non-axis-aligned rotation store id 0 and 9 floats; treat as general matrices (still orthonormal).
+
+II.9 EXTRA CASES AND CHECKS
+  - UNUSED SLOTS. Every MeshPart you do not map keeps drawing its OLD mesh (Wildcat: inst 22 mesh 131204076200915, the small
+    body piece under the receiver; inst 4 mesh 85569047699564, a little magazine part; the charm attachment parts are tiny and
+    can usually stay). check_set.py lists them. The user hides them. Tell them in the delivery note.
+  - S_old = 1.0: old OBJs are already in studs. Part I's examples used 2.5108; never hard-code it.
+  - Non-uniform Size/InitialSize ratios (spread > 1 %): stop and ask; the rig stretches meshes per axis.
+  - Duplicate mesh ids (same id used by two parts): Part I section 4 rule; here the two mag slots had DIFFERENT ids, but the same
+    old mesh shape. Do not confuse "same shape" with "same id".
+  - Triangle budget (rule 14) and vertex count; also textures/UV are not touched by this job (the rbxm has no textures).
+  - Left-right mirror: a det -1 axis map is refused; but a model authored mirrored in z is invisible in side view. Check top view.
+  - Y-up (Blender export) custom files: --axes (Part I 5.3) before anything else; check by the picture test.
+  - Several custom parts per slot are merged; parts that must move separately need their own slot (II.6).
+  - Wrap/colour look follows the slot (M5): the Wildcat slots have base colours (173,116,59) body, (19,21,22) black, (56,61,65)
+    and (42,46,49) mags, so "body" in the amber slot and "accents" in the black slot was the earlier agent's guess about
+    the wrap; if the user complains about colours, swap parts between slots of the same group.
+  - Header comment of every output file keeps its original name (Part I FAQ 14); refit_set.py appends a note to line 1.
+
+II.10 SYMPTOM -> LIKELY CAUSE -> FIX
+  whole gun smaller/larger than the old one ........ unit/scale guess ........... II.4, rerun refit_set.py --scale S
+  sights above/below the crosshair in ADS ......... anchor ignores sights ....... II.5, --sight-tip, aim line
+  gun fine at rest, mags float/vanish on reload .... mags not symmetric about P .... II.6, --jungle
+  mags overlap each other / gap between mags ...... scale vs pivot distance ..... II.6 (2), say it, offer scale change
+  gun backwards / upside down / detached ........... wrong rotation id or axes ..... II.8, --axes, picture test
+  two guns visible (old parts poke through) ........ unused slots ................. II.9, user hides them
+  upload refused / mesh missing ..................... triangle budget ............... rule 14
+  one part off along the barrel ..................... wrong pairing or file coords .. Part I 9.3
+  muzzle flash from inside the barrel .............. gun longer than the old one ... II.5e, tell the user
+  stock in the camera ............................... scale too big ................. lower --scale
+
+II.11 WHAT STILL IS NOT VERIFIED (say this in the delivery note)
+  - In-game animation of the flip (assumed: rotate 180 deg about Magazine/Primary about z, plus the slot z shift).
+  - That a replacement mesh is drawn at S_old studs per unit (Part I M2, inferred from other users' screenshots).
+  - Camera near-plane clipping of a stock at x = 1.6 vs eye at 2.07.
+  - Wrap/skin look per slot (M5).
+  - The 24-entry rotation table beyond ids 2, 14, 20, 32.
+  - The triangle limit figure.
+  Ask for: a straight side-on screenshot at rest, one in ADS, and one mid-reload (templates in 13.5).
+
+II.12 WHEN THE USER SAYS ... (quick routing)
+  "too small" / "too big" ........ II.4: re-measure against the old gun, change --scale, report the new overall length.
+  "not lined up with the sights" . II.5: read aim attachments, re-measure sight tips, rerun with --sight-tip.
+  "mag floats / mag wrong when flipped" . II.6: pivot rule, flip test, picture of the flipped state.
+  "it looks right but one piece is missing/doubled" . II.9 unused slots, Part I 4.
+  "it worked before / another agent did it" . II.7 (recover, do not restart), then look at pictures.
+
+II.13 REVISED CHECKLIST (replaces the Part I checklist; Part I steps still apply)
+ [ ] 1. Collect inputs (Part I section 1). If the user hands you somebody's PLACED files, say so and use II.7.
+ [ ] 2. Extract tools (section 8; Appendix A is now the full-table version, F = refit_set.py, G = check_set.py).
+ [ ] 3. rbxm_dump.py old.rbxm : slots, groups, rotation ids, S_old, attachments (muzzle, grip, aim, Primary pivots).
+ [ ] 4. Picture test of the old rig in world (muzzle / aim). Fix the rotation table if the picture is wrong.
+ [ ] 5. Decide unit/scale with the cue table (II.4). Ask if cues conflict and none is rig-intrinsic.
+ [ ] 6. place_custom.py (fresh custom OBJs) or recover the world assembly (II.7).
+ [ ] 7. refit_set.py : scale, sights on the aim line, jungle pivot. check_set.py --png : look at it, incl. the flipped state.
+ [ ] 8. Report: scale used and why, sight residuals, gap/overlap of the pair, gun x range vs muzzle and eye, triangle counts,
+        unused slots, what is unverified (II.11). Ask for screenshots.
+ [ ] 9. Iterate with one number at a time (scale, then sight tip, then pairing).
+ [ ] 10. Compute s_max from the eye position (II.14) BEFORE agreeing a size with the user; offer A or B.
+
+
+II.14 FOLLOW-UP CASE: SCALE vs EYE vs FLIP PIVOT (a third agent "fixed" size and broke ADS and the flip)
+ [CORRECTED / SUPERSEDED BY III.0.2 and III.1] The "constraint triangle" and the claim that a bigger gun needs the flip pivot moved
+ (variant B) assumed the gun is scaled about the aim line from the s = 1.29 assembly. Positioning by the pivot rule, G = C - s*m,
+ with s = 1.889 satisfied pivot, size and (nearly) sights with NO rig edit. The stock end is then 0.22 studs behind the camera x
+ (near-plane clipping untested). Read the case below only for the ADS triage hints and the A/B question to the user.
+ What happened: after Part II.2 (scale 1.29) the user still wanted the weapon bigger; another agent multiplied everything again
+ (total 2.0 x the first assembly, re-centred, mags stacked at the pair centre). Screenshots: ADS showed the camera right behind a
+ huge stock with slabs across the view, and the flipped (second) state left the mag detached beside the gun.
+ Diagnosis with check_set.py: gun x range -3.34 .. 2.38 while the eye (_aim_position) is at x 2.074: the camera was INSIDE the
+ stock. Rear sight tops were 0.05-0.16 above the aim line (blocking the view). Flip test error 0.147 (mags centred 0.07 from the pivot
+ but the animation needs them symmetric about it).
+ THE CONSTRAINT TRIANGLE (any rig with a pivoting group):
+   (a) sights on the aim line  -> fixes the gun's height for any scale s (translate in y only);
+   (b) stock end clear of the eye -> x_end = s * x_end_F + tx must stay below x_eye minus about 0.3-0.4 studs
+       (the old rig left 0.54). With the pair rule below tx is about 0, so  s_max = (x_eye - 0.35) / x_end_F
+       (Wildcat: (2.074-0.35)/1.246 = 1.38);
+   (c) mags symmetric about the rig's pivot P (II.6) -> fixes tx; the gap between the two mags shrinks as s grows.
+ You cannot have a bigger gun, a clear stock and the rig's own pivot all at once. Choose:
+   A. KEEP THE RIG'S PIVOT (no game-side edit): s <= s_max. Wildcat: 1.40 (stock end 1.73, pair gap about 0.07). Safe, testable now.
+   B. WANT A BIGGER GUN: slide the whole gun back in x until the stock end is clear of the eye (Wildcat 2.0 x: shift -0.80) and
+      leave the user's own pair arrangement (A and B stacked, B = A turned 180 deg about z, side by side in z). Then the flip pivot
+      must be MOVED to the pair centre (check_set / the snippet in the job: pivot = midpoint of the two mag centroids; Wildcat 2.0 x:
+      (-1.139, 2.283, -0.085) instead of (-0.377, 2.372, -0.081)). That is a game-side/rig-side edit (the Part 'Primary' of the
+      Magazine model, or wherever the animation takes its centre). OBJ files alone cannot do it.
+ Decision rule for "position the mags or edit the animation?": position the mags if the animation is shared or not editable, or if a
+ size <= s_max is acceptable; edit the pivot only if the user insists on a size above s_max AND can move the pivot reliably.
+ NEVER leave the pair "stacked at the well" with the rig's old pivot: the flip then throws the mags away from the well.
+ UNKNOWN to this guide: what the game's second state does exactly (rotation axis, extra translations, timing). Assumption used:
+ 180 deg about world z through Magazine/Primary plus a z slide of one mag spacing; it is supported by the old rig (slot B = slot A
+ rotated 180 deg about z; the two old mag meshes differ by exactly that rotation, set difference 0.0000). If a flipped state still
+ looks wrong, ask for: 3 stills (rest, mid-flip, end of flip) from the side, and a description of what the animation moves.
+ ADS TRIAGE FROM A SCREENSHOT: stock/spring filling the bottom of the view, huge slabs across the middle, front sight tiny and far
+ -> camera inside or too near the gun (scale/eye, rule b). Sight tips well above the screen centre -> sights too high (rule a).
+ LESSON (user answer to the A/B choice: "it is meant to be way bigger than what you made it"): the size target is the user's, and
+ the rig's pivot limits it (s_max). So BEFORE building, ask once for the target ("how long should it be, stock to muzzle, in studs,
+ or bigger/smaller than the old gun by how much?") and tell the user in the same message that a size above s_max needs the flip pivot
+ (and usually the _muzzle attachment) moved on the game side. Variant B deliverables: a notes file with the exact new pivot and
+ _muzzle (local, in Body/Primary frame: local = M32^T * (world - Body/Primary position)), computed from the final meshes:
+ pivot = midpoint of the two mag centroids; muzzle = centre of the barrel/suppressor tip vertices.
+
+=====================================================================================
+ PART III - FIELD NOTES FROM THE SECOND PRACTICAL ROUND (dartcat magazines, colours, normals) - 9/10 Dec 2026
+ READ THIS AFTER PART II. Where Part III and Part II disagree, Part III wins (Part II was built on a broken dartcat).
+=====================================================================================
+III.0 WHY THIS PART EXISTS, AND WHAT WAS WRONG IN PART II
+ Part II was written while the "dartcat" custom set was still broken: its magazines were about twice too long, their green base
+ block clipped into the gun, and the pair was placed from those meshes. Several Part II numbers and two Part II conclusions came from
+ that broken input. They are now corrected IN PLACE (marked [CORRECTED]) and summarised here:
+  1. SCALE CUE. Part II (II.2 step 5, II.4) took scale = rig mag slot spacing 0.1245 / the z THICKNESS of one custom mag (0.0963)
+     = 1.29. Wrong cue: the two mags of a jungle pair are NOT side by side with a gap; they overlap (clipped together). The right
+     cue is the z SEPARATION OF THE TWO MAG CENTRES: 0.0659 custom units. 0.1245 / 0.0659 = 1.889 studs per custom unit.
+     (A separate agent's job notes DARTCAT_JOB_NOTES reach 1.8891 and verify that a simulated flip lands on the other mag to 0.00007.)
+     Scale 1.29 was the reason users kept saying "still too small".
+  2. "SIGHTS ON THE AIM LINE, MAG ON THE PIVOT AND A CLEAR STOCK ARE IMPOSSIBLE TOGETHER" (II.4 table, II.14). Not true when the gun
+     is positioned by the pivot rule and the scale comes from the pair separation: choose the scale s, then solve the position
+     G = C - s*m (C = flip pivot, m = custom mag-pair midpoint measured from the custom body centre). For ANY s the pair midpoint
+     sits on the pivot, so no pivot move and no rig edit are needed. At s = 1.889 the sight tips then stand 0.045 / 0.083 above the
+     aim line (old sights ~0.06), i.e. nearly aligned for free. The "variant B needs rig edits" conclusion of II.14 is therefore
+     NOT required by the geometry (the user also refused rig edits).
+  3. The Part II figures for the Wildcat result (body 2.93 long, mags 0.45 x 0.74, pair gap 0.83, T = (-0.001,-0.742,0.006), etc.)
+     belong to the broken dartcat at s = 1.29 and are obsolete.
+  4. Part II rule 10 ("always put the sights on the aim line") is a default, not a law: this user said "it's ok if the sights don't
+     align properly" and wanted the jungle mag resting with the small white band in the middle instead. Ask which matters more.
+ Two frames appear in the notes. World frame (II.1: muzzle at -x, pivot (-0.377,2.372,-0.081)) and body-local frame of the notes
+ file (rotation id 20 turns the body 180 deg about y: muzzle at +x, pivot (0.4897,-0.6910,0.0620), magup slot (0.5302,-0.5259,0),
+ magdown slot (0.4502,-0.8559,0.1244), white band 85569047699564 at (0.4848,-0.7116,0.0612), 0.02 studs from the pivot). Always
+ say which frame a number is in.
+
+III.1 THE JUNGLE-PAIR MODEL THAT WORKED (what was actually delivered as "v3")
+  - Rig: Magazine/Primary (flip pivot) is the midpoint of the two mag slots; the old magdown mesh = old magup mesh turned 180 deg
+    about the lateral (z) axis; the flip slides 0.1245 sideways. Custom mags: modelled as one mag in its two orientations.
+  - Unit: 1 custom unit read as 2.0 studs first (custom mags then matched the old slots to 0.014 studs), then scale s = 1.8891 from
+    the pair separation (III.0.1). Placement: anchor custom-body, shift G = (-0.0422,-0.0746,-0.0002), axes: custom -x,y,-z = rig x,y,z.
+  - Result (body-local studs): body 4.28 x 1.38 x 0.44, accents 5.28 x 1.51 x 0.39, each mag 0.66 x 1.09 x 0.18; pair midpoint =
+    pivot exactly; flip simulation error 0.00007. NOT tested in game (no animation file was read).
+  - Per-mag baked translations relative to their own slot (section 11.2c of the notes): magup (-0.0640,-0.0327,-0.0002), magdown
+    (+0.0631,+0.0326,-0.0002). Flip condition: t_up = (-t_down.x, -t_down.y, +t_down.z). It held to 0.001.
+  - Keep slot 85569047699564 (the white band). Variant B's notes said to hide it; wrong for this user.
+  - Slot 131204076200915 (old body piece under the receiver) has no replacement: the user must hide it if it shows through.
+
+III.2 SHORTENING A MAGAZINE (what to do when "the mag clips into the gun" or "the mag is too long")
+ Request that started it: halve the mag, push it up, remove darts to compensate, "don't squish, chop the middle and connect, keep the
+ green base intact", same for the second mag ("it is the same but rotated 180").
+ FIRST INSPECT THE MESH (10 minutes, saves hours):
+  - format: v lines carry vertex colours (v x y z r g b), vt, vn, triangles; no mtl. 3,547 vertices / 6,848 triangles per mag.
+  - colours: green base block (0.26,0.72,0), purple rounds (0.47,0.27,0.50), orange (0.79,0.47,0.19), white frame (0.85,0.82,0.83).
+  - shape: a slightly curved frame (~17 deg tilted in the file), a window, ONE big base block at one end, a thin green side strip along
+    the frame, 9 rounds ("darts") with a pitch of about 0.088, six separate pieces plus three fused into one piece.
+  - the principal axis (PCA) gives the mag axis; the end with the green base block is the BASE END. In the example the base end is
+    the end AWAY from the gun (the base is the cap at the bottom of a hanging mag); "toward the gun" = toward the round end.
+    Check with the user's screenshot which end touches the gun before choosing a direction.
+ PROCEDURE (script: Appendix H, mag_shorten.py):
+  1. Split the rounds into pieces by welded-vertex connectivity; the 3 fused rounds are split by k-means on the axis coordinate.
+  2. Keep the round next to the base, remove N whole rounds after it (N = 5 here: 9 -> 4 rounds, shaft 0.89 -> 0.45 = half; total mag
+     length 1.07 -> 0.62). Whole rounds only: never cut through a round.
+  3. Two cut planes in the gaps between rounds (mid-way between neighbouring round centres): one beside the kept base-side round,
+     one beside the first far-side round. The far plane is the base-side plane's image under the join transform, so the pieces fit.
+  4. Cut every non-round triangle that crosses a plane (position, colour, uv and normal interpolated); drop what lies between.
+  5. Move the far section (end cap + the remaining far rounds) by the centreline offset and turn it about z by the difference of the
+     two local tangents (5.23 deg here). The mag is curved, so a pure slide leaves a kink.
+  6. The frame tapers (wider at the base end): the seam showed a 0.01 step. Blend far-section frame vertices within 0.12 of the cut
+     sideways onto the base-side outline (smoothstep). Rounds are never touched.
+  7. Optional --lift: move the whole result along the mag axis. Merge duplicate v/vt/vn lines on output.
+ RESULT: 5,705 triangles per mag (from 6,848), about 3,160 vertices, base block unchanged, rounds unchanged, no squish.
+ The two delivered files reproduce byte-for-byte from the script (md5 magdown c816dad2..., magup 9d148950...).
+ THE LIFT - THREE ATTEMPTS, AND WHY (do not repeat the mistakes)
+  - Attempt 1: moved the mag 0.05 units toward the BASE end. Wrong direction: the user said "you pushed the mag up downwards".
+    "Push up" meant toward the gun, i.e. away from the green base. The agent had assumed the base block was the end that must rise.
+    RULE: translate "up/down/higher/lower" into "toward the gun / away from the gun" using the screenshot, then into the mag's own axis.
+  - Attempt 2: 0.05 toward the gun. Right direction, too small ("still too low").
+  - Attempt 3: user asked "about 20% of its height" more. Shortened mag length along its axis = 0.6247, so 20% = 0.125; total lift
+    0.05 + 0.125 = 0.175 units toward the gun (about 0.33 studs at s = 1.889). This is the delivered value.
+  - Percent requests refer to the CURRENT (shortened) height, and are additional to what was already applied unless the user says
+    "total". Ask in one line if unclear.
+  - The user briefly believed only magup had changed. Both files had been rebuilt every time; the cause (an old copy loaded?) was never
+    established. Always give the files fresh names / checksums and say which one is which (III.6).
+ THE FLIP CAUTION (read before trusting a mag edit)
+  - Flip rule (II.6): X_A + X_B = 2*pivot in x,y. Moving BOTH mags "toward the gun" in each file's own frame moves the up mag and the
+    down mag in opposite directions in the gun frame (they are mirrored by the 180 deg turn), so the sum is preserved IF the two
+    files are exact 180-degree copies of each other.
+  - The supplied magup/magdown "_6_" files are NOT exact copies: best match is a 180 deg turn about z, but the mean surface distance
+    after centroid alignment is 0.025 units and the principal-axis tilts differ by about 0.9 deg. After shortening, the centroid sum
+    changed from (-0.001,-0.0001) to (-0.0088, 0.0023) units and the principal axes differ by about 6 deg; also the join turn came out
+    +5.23 deg for one file and -5.23 deg for the other (equal size, opposite sign), which an exact 180 deg copy would not give.
+    This was NOT investigated further and the in-game flip was NOT tested. If the flip looks wrong after a mag edit, make magdown from
+    magup (or the reverse) by a true 180 deg turn about z (x -> -x, y -> -y, z -> z, same vertex order, normals turned the same way)
+    and re-run the flip test of check_set.py, instead of treating the two files separately.
+  - After ANY mag edit that changes a mag's centre, recompute the pair midpoint m and the pivot rule (III.0.2); the notes of the job
+    list this as open.
+
+III.3 VERTEX COLOURS AND NORMALS (clean-up pass without touching geometry; script: Appendix I, fix_vcolors.py)
+ Request: "fix all problems with vertex coloring; if normals are off fix them too, but don't touch geometry."
+ Inputs: Blender 5.2 OBJ exports, body (10,184 v / 19,754 triangles) and accents (9,579 v / 10,562 faces: quads and n-gons up to 40
+ vertices). Both carry colours on the v lines, vt, vn, "s 1".
+ FINDINGS TO LOOK FOR (run the analysis before changing anything):
+  - Each part has exactly TWO intended colours: body green (0.2611,0.7212,0.0011) + purple (0.4662,0.2693,0.5047); accents white
+    (0.8548,0.8172,0.8255) + orange (0.7865,0.4662,0.1921). Take the two most common exact colours as the palette.
+  - Drift: 70 body and 62 accent vertices were slightly darker tints of the palette (up to 0.064 away). Snap them.
+  - Strays: 10 body vertices were washed-out grey-green (0.649,0.771,0.605) or muddy purples (0.44/0.38/0.47, 0.41/0.48/0.42), at the
+    muzzle end (x -1.75, z +-0.11) and near the trigger (x 0.57). "Nearest palette colour" picks purple for some of them by accident;
+    decide by the faces around them (all neighbours green -> green).
+  - Mixed faces: 44 body triangles had green and purple vertices = a gradient across a face. Give every face ONE colour (vote of its
+    known vertices, neighbours break ties); a vertex used by faces of two colours is DUPLICATED IN PLACE (same position, same vn/vt),
+    so no face shows a gradient. Only 2 body vertices needed splitting (10,184 -> 10,186). Accents had no mixed faces.
+  - Normals: 411 body corners and 175 accent corners had a normal pointing against their own face (dot < 0), a few hundred more were
+    nearly sideways; small scattered patches (about 110 and 55 clusters), not a flipped region. Compute the face normal from the
+    winding (Newell), compare with the corner's vn. Replace corners with dot < 0.2 (about 78 deg) by an area-weighted smooth normal
+    of the faces at that vertex that lie within 60 deg of the face; append them as NEW vn lines so shared vn lines stay untouched.
+  - Winding was NOT changed and the mesh was not repaired: the files have open edges (778 / 440) and inconsistent-winding edges
+    (198 / 41). Report them, do not fix them without being asked ("don't touch geometry").
+ VERIFY AFTER: max position difference 0.0; mixed faces 0; off-palette vertices 0; corners with vn.dot(face) < 0.2: 0; vn unit length;
+ face and vt indices unchanged. The delivered files reproduce byte-for-byte from the script (body md5 d4536aef..., accents 15ac6740...).
+ NOTE: the files the user later called FINAL were Blender re-exports of these (accents came back triangulated, 18,708 triangles;
+ body 19,754). All final triangle counts (body 19,754, accents 18,708, mags 5,705 each) are under the ~21,844 budget of rule 14.
+
+III.4 SIZE / SYMPTOM ADDITIONS (extends II.10)
+  mag "clips into the gun" ........................ mag too long or base block too low ... shorten (III.2) AND lift toward the gun
+  "pushed up downwards" ............................ lift sign wrong ...................... direction = toward the gun (III.2)
+  one of the two mags did not change ............... old copy loaded / not rebuilt ........ rebuild both, new names, checksums
+  mag edit then flip looks off ..................... pair no longer symmetric about pivot . III.2 flip caution
+  colour gradient across single faces .............. mixed-colour faces ..................... III.3
+  dark / wrong shading on small patches ............ corners with normals against the face .. III.3
+  "still too small" after scale 1.29 ............... wrong scale cue (thickness) ............. III.0.1, use pair separation
+
+III.5 FORMAT AND ENVIRONMENT LESSONS
+  - OBJ vertex colours live on the v line (v x y z r g b). Keep them; never reorder v lines of files you only recolour.
+  - Blender exports quads / n-gons; Roblox meshes need triangles: triangulate before delivery (ear clipping with an area check, or
+    let Blender do it). The scripts here accept n-gons only in fix_vcolors.py; mag_shorten.py needs triangles.
+  - Do not mutate the user's uploads; write to an outputs folder with new names (e.g. *_short.obj, *_fixed.obj). Give checksums.
+  - The user switches between agents (Claude, Grok) because of usage limits: every number and decision must therefore live in the job
+    notes file (Part IV), not only in the chat.
+  - Reproducibility: both Appendix scripts reproduced the delivered files byte-for-byte; do the same check when you change a script.
+
+III.6 DELIVERY CHECKLIST FOR THIS KIND OF EDIT
+  [ ] name every output differently from every earlier delivery; list file -> md5 -> what changed
+  [ ] state the direction and size of every move in the user's words AND in mesh units (e.g. "0.175 units toward the gun")
+  [ ] before/after picture (side view, colours) of every edited mesh, both mags side by side
+  [ ] for pairs: run the flip test (check_set.py) or at least compare the two centroids' sum with the pivot rule
+  [ ] say what was not tested (game, flip, ADS) and what the next knob is (one number: lift, scale, N removed)
+
+III.7 STILL OPEN AFTER THIS ROUND
+  - In-game state 2 (flipped jungle mag) was never confirmed fixed; the animation files were not read in this round.
+  - Whether the shortened/lifted pair still satisfies X_A + X_B = 2*pivot (III.2 flip caution); recompute with the final files.
+  - Camera sits 0.22 studs inside the stock end at s = 1.889 (near-plane clipping untested); _muzzle attachment is 1.5 studs inside
+    the barrel (tracers start there); a rig edit, not done.
+  - Wrap colours per slot, and whether the pipeline accepts the triangle counts.
+
+=====================================================================================
+ PART IV - HANDOFF PROTOCOL: KEEP A JOB-NOTES TXT SO ANOTHER AGENT CAN CONTINUE
+=====================================================================================
+ WHY: the user works across several agents and hits usage limits mid-job. A job that exists only in a chat is lost. Every agent
+ that works on a job MUST create or append to ONE plain-text job-notes file (ASCII, like this guide) and hand it over with the files.
+ THE FILE: DARTCAT_JOB_NOTES_<n>.txt style name: <SET>_JOB_NOTES.txt (keep the user's name if one exists; the dartcat file is
+ DARTCAT_JOB_NOTES_2_.txt). One file per job. Never overwrite another agent's text: APPEND a new numbered section at the end.
+ AT THE START OF A JOB
+  1. If the user attached a job-notes file, read ALL of it before doing anything; sections written by other agents can contain errors
+     (the dartcat notes contain two that were later corrected): check claims against the files, mark what you verified.
+  2. If there is none, create it now with sections 1-3 of the template below (intentions, rig facts, file list).
+ DURING THE JOB (append as you go, do not wait for the end)
+  - after every deliverable: one dated entry = what the user asked (in their words), what you did (method + script names + the numbers
+    you used), what you delivered (file names + md5 + sizes/triangle counts), what you checked, what you did NOT check.
+  - after every correction by the user: record the mistake, the cause, and the fix ("lift direction was wrong: base end vs gun end").
+  - after every decision the user makes (unit, pairing, anchor, direction, "keep the white band"): record it as a decision.
+ BEFORE YOUR LAST MESSAGE
+  - append a "STATE AFTER THIS ROUND" block: what is final, what is open, the next knob to turn, and which files are the live ones.
+  - copy the updated notes file to the outputs folder and present it together with the deliverables.
+ WHAT MUST BE IN THE NOTES (checklist)
+  [ ] user's intentions and constraints, verbatim where short ("no rig edits", "keep the green base", "do not touch geometry")
+  [ ] input files and their roles; which are originals, which are somebody's placed output, which are Blender re-exports
+  [ ] rig facts with their FRAME (world or body-local), units, scale S_old, pivots, attachments, rotation ids and how proven
+  [ ] every number that decides placement: unit/scale s and where it came from, shift G, lift, N removed, thresholds
+  [ ] every script or command used, with its options (name the Appendix script; paste one-off code if it is not in the guide)
+  [ ] output file names + md5 + vertex/triangle counts; which delivery is the current one
+  [ ] checks run and their results (pictures looked at, flip test, mixed faces, normal corners ...)
+  [ ] mistakes made and fixed, and claims by earlier agents that turned out wrong
+  [ ] NOT verified / open questions / what to ask the user next / screenshots needed
+ RULES FOR WRITING IT
+  - facts first, no story: "magup lifted 0.175 units toward the gun (+0.125 on 0.05)". Keep numbers with units and frames.
+  - mark each claim VERIFIED (measured on files), USER-STATED, INFERRED or UNTESTED.
+  - never write "should work": write what was tested and what was not.
+  - keep it ASCII; keep line length ~120; sections numbered; date every entry (day month year).
+  - do not delete other agents' sections; if one is wrong, add a "CORRECTION OF SECTION n" entry that says why.
+ TEMPLATE (copy the skeleton)
+   1. USER'S INTENTIONS            (verbatim wishes, constraints, what is forbidden)
+   2. FILES AND FACTS              (inputs, rig facts + frame, unit, scale, pivots)
+   3. DECISIONS                    (pairing, anchor, direction, who decided)
+   4. ROUND <date>: REQUEST / WHAT WAS DONE / RESULT / CHECKS / NOT CHECKED / MISTAKES
+   5. STATE AFTER THIS ROUND       (final files + md5, open items, next knob, questions for the user)
+ LAST STEP OF EVERY JOB: reread the notes as if you were a stranger: could another agent rebuild your outputs from them? If not, add
+ the missing numbers.
+
+=====================================================================================
+ APPENDIX A - rbxm_dump.py  (reads binary .rbxm; no dependencies; v2: full rotation table + attachment world positions)
+=====================================================================================
+
+#### BEGIN FILE: rbxm_dump.py
+#!/usr/bin/env python3
+"""rbxm_dump.py - read a Roblox BINARY model file (.rbxm) with no dependencies.
+Usage:  python3 rbxm_dump.py model.rbxm                    -> human-readable tree (attachments also show WORLD position)
+        python3 rbxm_dump.py model.rbxm --json             -> JSON (for scripts)
+        python3 rbxm_dump.py old.rbxm --compare target.rbxm -> which mesh ids are old-only / new-only / in both
+Import:  from rbxm_dump import parse_rbxm ; inst = parse_rbxm(path)
+Returns dict: instance_id -> {'class','Name','parent','props':{...}}
+Props decoded: strings, Vector3 (Size), CFrame (rot,pos), MeshContent/MeshId (asset id text).
+Everything else is kept as ('raw', type_byte) so nothing crashes.
+"""
+import struct, sys, json, re
+
+# ---- rotation ids stored by Roblox for axis-aligned CFrames (rot byte != 0) ----
+# world = M * local ; each tuple below is one ROW of M (columns of M = the part's Right, Up, Back vectors).
+# Full 24-entry table, taken from rbx-dom (rbx_types matrix3.rs, from_basic_rotation_id).
+# Evidence level: ids 2 and 14 were verified by geometry in the first job, ids 20 and 32 in the Wildcat/dartcat job
+# (muzzle attachment lands at the muzzle end of the mesh, aim attachments land on the sights' line).
+# Every entry passes the maths test (orthonormal, determinant +1, 24 distinct). The other ids have NOT been
+# checked against a real model: run check_set.py (muzzle / aim test) before trusting one, or use an .rbxmx export.
+ROT_IDS = {
+    2:  ((1,0,0),(0,1,0),(0,0,1)),
+    3:  ((1,0,0),(0,0,-1),(0,1,0)),
+    5:  ((1,0,0),(0,-1,0),(0,0,-1)),
+    6:  ((1,0,0),(0,0,1),(0,-1,0)),
+    7:  ((0,1,0),(1,0,0),(0,0,-1)),
+    9:  ((0,0,1),(1,0,0),(0,1,0)),
+    10: ((0,-1,0),(1,0,0),(0,0,1)),
+    12: ((0,0,-1),(1,0,0),(0,-1,0)),
+    13: ((0,1,0),(0,0,1),(1,0,0)),
+    14: ((0,0,-1),(0,1,0),(1,0,0)),
+    16: ((0,-1,0),(0,0,-1),(1,0,0)),
+    17: ((0,0,1),(0,-1,0),(1,0,0)),
+    20: ((-1,0,0),(0,1,0),(0,0,-1)),
+    21: ((-1,0,0),(0,0,1),(0,1,0)),
+    23: ((-1,0,0),(0,-1,0),(0,0,1)),
+    24: ((-1,0,0),(0,0,-1),(0,-1,0)),
+    25: ((0,1,0),(-1,0,0),(0,0,1)),
+    27: ((0,0,-1),(-1,0,0),(0,1,0)),
+    28: ((0,-1,0),(-1,0,0),(0,0,-1)),
+    30: ((0,0,1),(-1,0,0),(0,-1,0)),
+    31: ((0,1,0),(0,0,-1),(-1,0,0)),
+    32: ((0,0,1),(0,1,0),(-1,0,0)),
+    33: ((0,-1,0),(0,0,1),(-1,0,0)),
+    35: ((0,0,-1),(0,-1,0),(-1,0,0)),
+}
+
+def lz4_block(src, usize):
+    out = bytearray(); i = 0; n = len(src)
+    while i < n:
+        t = src[i]; i += 1
+        ll = t >> 4
+        if ll == 15:
+            while True:
+                b = src[i]; i += 1; ll += b
+                if b != 255: break
+        out += src[i:i+ll]; i += ll
+        if i >= n: break
+        off = src[i] | (src[i+1] << 8); i += 2
+        ml = t & 15
+        if ml == 15:
+            while True:
+                b = src[i]; i += 1; ml += b
+                if b != 255: break
+        ml += 4
+        for _ in range(ml): out.append(out[-off])
+    assert len(out) == usize, "lz4 size mismatch"
+    return bytes(out)
+
+def read_chunks(data):
+    assert data[:8] == b'<roblox!', "not a binary .rbxm (XML .rbxmx must be read as XML)"
+    pos = 32; chunks = []
+    while pos < len(data):
+        name = data[pos:pos+4]
+        cl, ul, _ = struct.unpack('<III', data[pos+4:pos+16]); pos += 16
+        if cl == 0: body = data[pos:pos+ul]; pos += ul
+        else:       body = lz4_block(data[pos:pos+cl], ul); pos += cl
+        chunks.append((name, body))
+        if name == b'END\x00': break
+    return chunks
+
+def deinterleave(b, n, size=4):        # bytes are stored column-wise, big-endian
+    return [int.from_bytes(bytes(b[j*n+i] for j in range(size)), 'big') for i in range(n)]
+def zigzag_ints(b, n):                  # signed ints, zig-zag encoded
+    return [(x >> 1) ^ -(x & 1) for x in deinterleave(b, n)]
+def rbx_float(x):                       # roblox float: sign bit rotated to the bottom
+    x = ((x >> 1) | ((x & 1) << 31)) & 0xffffffff
+    return struct.unpack('>f', struct.pack('>I', x))[0]
+def float_array(b, n):
+    return [rbx_float(x) for x in deinterleave(b, n)]
+def read_str(d, p):
+    l = struct.unpack('<I', d[p:p+4])[0]
+    return d[p+4:p+4+l].decode('utf8', 'replace'), p + 4 + l
+def accum(vals):
+    a = 0; o = []
+    for v in vals: a += v; o.append(a)
+    return o
+
+def parse_rbxm(path):
+    chunks = read_chunks(open(path, 'rb').read())
+    classes = {}      # class id -> (class name, [instance ids])
+    inst = {}
+    for name, d in chunks:
+        if name == b'INST':
+            cid = struct.unpack('<I', d[:4])[0]; cname, p = read_str(d, 4); p += 1   # skip service flag
+            n = struct.unpack('<I', d[p:p+4])[0]; p += 4
+            ids = accum(zigzag_ints(d[p:p+4*n], n))
+            classes[cid] = (cname, ids)
+            for i in ids: inst[i] = {'class': cname, 'Name': None, 'parent': None, 'props': {}}
+    for name, d in chunks:
+        if name == b'PROP':
+            cid = struct.unpack('<I', d[:4])[0]; pn, p = read_str(d, 4); t = d[p]; p += 1
+            cname, ids = classes[cid]; n = len(ids); body = d[p:]
+            vals = None
+            if t == 0x01:                                   # string
+                vals = []; q = 0
+                for _ in range(n):
+                    s, q = read_str(body, q); vals.append(s)
+            elif t == 0x0E:                                 # Vector3 (e.g. Size)
+                cols = [float_array(body[4*n*k:4*n*(k+1)], n) for k in range(3)]
+                vals = [tuple(cols[k][i] for k in range(3)) for i in range(n)]
+            elif t == 0x10:                                 # CFrame
+                q = 0; rots = []
+                for _ in range(n):
+                    rid = body[q]; q += 1
+                    if rid == 0:
+                        r = struct.unpack('<9f', body[q:q+36]); q += 36
+                        M = ((r[0], r[1], r[2]), (r[3], r[4], r[5]), (r[6], r[7], r[8]))
+                    else:
+                        M = ROT_IDS.get(rid, ('UNKNOWN_ROT_ID', rid))
+                    rots.append((rid, M))
+                rest = body[q:]
+                cols = [float_array(rest[4*n*k:4*n*(k+1)], n) for k in range(3)]
+                vals = [(rots[i], tuple(cols[k][i] for k in range(3))) for i in range(n)]
+            elif t == 0x1A and pn == 'Color3uint8':         # three byte columns R[n] G[n] B[n]
+                vals = [(body[i], body[n+i], body[2*n+i]) for i in range(n)]
+            elif t == 0x22 and pn.endswith('Content'):      # Content: sourceType[n], uriCount, uris...
+                q = 4*n; cnt = struct.unpack('<I', body[q:q+4])[0]; q += 4
+                uris = []
+                for _ in range(cnt):
+                    s, q = read_str(body, q); uris.append(s)
+                vals = []; k = 0
+                srctypes = deinterleave(body[:4*n], n)
+                for i in range(n):
+                    if srctypes[i] == 1 or (srctypes[i] == 0 and False): vals.append('')   # None
+                    else:
+                        vals.append(uris[k] if k < len(uris) else ''); k += 1
+            else:
+                vals = [('raw', t)] * n
+            for i, v in zip(ids, vals):
+                inst[i]['props'][pn] = v
+                if pn == 'Name': inst[i]['Name'] = v
+        elif name == b'PRNT':
+            n = struct.unpack('<I', d[1:5])[0]
+            ch = accum(zigzag_ints(d[5:5+4*n], n)); pa = accum(zigzag_ints(d[5+4*n:5+8*n], n))
+            for c, p_ in zip(ch, pa): inst[c]['parent'] = p_
+    return inst
+
+def asset_id(content):                  # 'rbxassetid://123' -> '123'
+    m = re.search(r'(\d{5,})', content or ''); return m.group(1) if m else None
+
+def path_of(inst, i):
+    parts = []
+    while i in inst:
+        parts.append(inst[i]['Name'] or inst[i]['class']); i = inst[i]['parent']
+    return '/'.join(reversed(parts))
+
+def mesh_parts(inst):
+    """list of dicts for every MeshPart: id, name, path, parent, mesh asset id, rot id, M, pos, size"""
+    out = []
+    for i, x in sorted(inst.items()):
+        if x['class'] != 'MeshPart': continue
+        p = x['props']; (rid, M), pos = p['CFrame']
+        out.append(dict(id=i, name=x['Name'], path=path_of(inst, i), parent=x['parent'],
+                        mesh=asset_id(p.get('MeshContent') or p.get('MeshId')),
+                        rot_id=rid, M=M, pos=pos, size=p.get('size') or p.get('Size'),
+                        initial=p.get('InitialSize'), color=p.get('Color3uint8'),
+                        texture=asset_id(p.get('TextureContent') or p.get('TextureID'))))
+    return out
+
+
+def _M(cf):
+    """3x3 list-of-rows for a decoded CFrame value ((rid, M), pos), or None if the rotation id is unknown."""
+    (rid, M), pos = cf
+    if isinstance(M, tuple) and M and isinstance(M[0], str): return None
+    return [list(r) for r in M]
+
+def matvec(M, v): return tuple(sum(M[i][j] * v[j] for j in range(3)) for i in range(3))
+
+def attachments(inst):
+    """Attachments with their WORLD position (parent part CFrame * attachment CFrame). Needs known rotation ids."""
+    out = []
+    for i, x in sorted(inst.items()):
+        if x['class'] != 'Attachment' or 'CFrame' not in x['props']: continue
+        par = inst.get(x['parent'])
+        if not par or 'CFrame' not in par['props']: continue
+        Mp = _M(par['props']['CFrame']); (_, _), pp = par['props']['CFrame']; (_, _), ap = x['props']['CFrame']
+        if Mp is None: continue
+        w = tuple(a + b for a, b in zip(matvec(Mp, ap), pp))
+        out.append(dict(id=i, name=x['Name'], path=path_of(inst, i), parent=x['parent'], local=ap, world=w))
+    return out
+
+def find_parts(inst, name=None, parent_name=None, cls='Part'):
+    """Parts (class Part by default) by Name, optionally whose parent Model has a given Name. Returns [(id, M, pos)]."""
+    r = []
+    for i, x in sorted(inst.items()):
+        if x['class'] != cls or (name and x['Name'] != name) or 'CFrame' not in x['props']: continue
+        if parent_name and (inst.get(x['parent']) or {}).get('Name') != parent_name: continue
+        (_, _), pos = x['props']['CFrame']; r.append((i, _M(x['props']['CFrame']), pos))
+    return r
+
+if __name__ == '__main__':
+    inst = parse_rbxm(sys.argv[1])
+    if '--compare' in sys.argv:
+        other = parse_rbxm(sys.argv[sys.argv.index('--compare') + 1])
+        A = {p['mesh'] for p in mesh_parts(inst) if p['mesh']}; B = {p['mesh'] for p in mesh_parts(other) if p['mesh']}
+        print('mesh ids only in the FIRST rbxm :', sorted(A - B))
+        print('mesh ids only in the SECOND rbxm:', sorted(B - A))
+        print('mesh ids in BOTH (unchanged)     :', sorted(A & B)); sys.exit()
+    if '--json' in sys.argv:
+        print(json.dumps({str(k): v for k, v in inst.items()}, default=str, indent=1)); sys.exit()
+    for i, x in sorted(inst.items()):
+        p = x['props']
+        extra = ''
+        if 'CFrame' in p and isinstance(p['CFrame'][0], tuple):
+            (rid, M), pos = p['CFrame']
+            extra += f" pos=({pos[0]:.4f},{pos[1]:.4f},{pos[2]:.4f}) rot_id={rid}"
+        sz = p.get('size') or p.get('Size')
+        if isinstance(sz, tuple): extra += f" size=({sz[0]:.4f},{sz[1]:.4f},{sz[2]:.4f})"
+        mc = p.get('MeshContent') or p.get('MeshId')
+        if mc: extra += f" mesh={asset_id(mc)}"
+        isz = p.get('InitialSize')
+        if isinstance(isz, tuple) and isinstance(sz, tuple):
+            extra += f" initial=({isz[0]:.4f},{isz[1]:.4f},{isz[2]:.4f}) studs_per_unit={sz[0]/isz[0]:.4f}"
+        if isinstance(p.get('Color3uint8'), tuple): extra += f" color={p['Color3uint8']}"
+        if x['class'] == 'Attachment':
+            w = {a['id']: a['world'] for a in attachments(inst)}.get(i)
+            if w: extra += f" world=({w[0]:.4f},{w[1]:.4f},{w[2]:.4f})"
+        print(f"{i:>3} {x['class']:<12} {path_of(inst,i)}{extra}")
+#### END FILE: rbxm_dump.py
+
+=====================================================================================
+ APPENDIX B - place_custom.py  (places custom OBJ parts onto old slots)
+=====================================================================================
+
+#### BEGIN FILE: place_custom.py
+#!/usr/bin/env python3
+"""place_custom.py - show a CUSTOM set of OBJ parts on an OLD weapon rig's mesh slots.
+No second (target) rig is used. The custom parts keep the positions they have relative to each
+other in their own files; the old rig only supplies where its slots (parts) are.
+
+ in-game position of a vertex of slot i  =  P_slot_i + S_old * v'          (v' = what we write)
+ wanted position (body-local studs)      =  Q + shift + c * A * (u - u0)   (u = custom vertex)
+ so   v' = ( Q + shift + c*A*(u - u0) - O_i ) / S_old        O_i = offset of slot i from the old body slot
+
+ c  = studs per custom unit (--unit)        A = custom axes -> old local axes (--axes)
+ u0 = anchor point in custom coordinates    Q = where that point goes (old body centre, or Primary)
+
+Usage:
+  python3 place_custom.py --old-rbxm old.rbxm --custom-dir DIR --suggest            (tables to help pairing)
+  python3 place_custom.py --old-rbxm old.rbxm --custom-dir DIR --out OUT --unit studs \
+       --body-slot 12613284036 --map body.obj=12613284036 --map rails.obj=14652718299 \
+       --map bones.obj=14652718299 --map mag.obj=12613284768 --pick 12613284768=6 --report report.json
+Needs numpy and rbxm_dump.py in the same folder. Exit code 2 = a human decision is needed ("STOP: ...").
+"""
+import argparse, os, sys, json, math
+import numpy as np
+from rbxm_dump import parse_rbxm, mesh_parts
+
+def die(msg):
+    print('\nSTOP: ' + msg); sys.exit(2)
+
+# ---------------------------------------------------------------- OBJ reading / writing
+def read_obj(path):
+    v, tail, vt, vn, faces = [], [], [], [], []
+    for raw in open(path, encoding='utf8', errors='replace'):
+        t = raw.split()
+        if not t: continue
+        k = t[0]
+        if k == 'v':
+            v.append([float(x) for x in t[1:4]]); tail.append(' '.join(t[4:]))   # keeps w / vertex colours
+        elif k == 'vt': vt.append(' '.join(t[1:]))
+        elif k == 'vn': vn.append([float(x) for x in t[1:4]])
+        elif k == 'f':
+            f = []
+            for tok in t[1:]:
+                p = tok.split('/'); idx = []
+                for j, ref in enumerate(p):
+                    if ref == '': idx.append(None); continue
+                    n = int(ref); cnt = (len(v), len(vt), len(vn))[j]
+                    idx.append(n if n > 0 else cnt + n + 1)          # negative indices -> absolute
+                while len(idx) < 3: idx.append(None)
+                f.append(tuple(idx))
+            faces.append(f)
+    return dict(v=np.array(v), tail=tail, vt=vt, vn=np.array(vn) if vn else np.zeros((0, 3)), faces=faces)
+
+def write_obj(path, parts, header):
+    """parts: list of dicts like read_obj (already transformed). Indices are re-based when merging."""
+    out = ['# ' + header]
+    vo = to = no = 0; body_v = []; body_vt = []; body_vn = []; body_f = []
+    for P in parts:
+        for x, tl in zip(P['v'], P['tail']):
+            body_v.append('v %.6f %.6f %.6f' % tuple(x) + (' ' + tl if tl else ''))
+        body_vt += ['vt ' + s for s in P['vt']]
+        body_vn += ['vn %.6f %.6f %.6f' % tuple(n) for n in P['vn']]
+        for f in P['faces']:
+            toks = []
+            for (a, b, c) in f:
+                s = str(a + vo)
+                if b is not None or c is not None:
+                    s += '/' + (str(b + to) if b is not None else '')
+                    if c is not None: s += '/' + str(c + no)
+                toks.append(s)
+            body_f.append('f ' + ' '.join(toks))
+        vo += len(P['v']); to += len(P['vt']); no += len(P['vn'])
+    open(path, 'w').write('\n'.join(out + body_v + body_vt + body_vn + body_f) + '\n')
+
+# ---------------------------------------------------------------- helpers
+def parse_axes(spec):
+    """'x,y,z' / '-z,y,x' : for old-local x,y,z say which custom axis (with sign) supplies it."""
+    toks = [s.strip().lower() for s in spec.split(',')]
+    if len(toks) != 3: die(f"--axes needs three comma separated items, got '{spec}'")
+    A = np.zeros((3, 3))
+    for i, tk in enumerate(toks):
+        sign = -1.0 if tk.startswith('-') else 1.0; ax = tk.lstrip('+-')
+        if ax not in 'xyz' or len(ax) != 1: die(f"bad axis '{tk}' in --axes")
+        A[i, 'xyz'.index(ax)] = sign
+    if abs(np.linalg.det(A) - 1) > 1e-9:
+        die("--axes is not a proper rotation (determinant is not +1: repeated axis or a mirror). "
+            "Mirroring flips the faces; ASK THE USER whether a mirrored weapon is really wanted.")
+    return A
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--old-rbxm', required=True); ap.add_argument('--custom-dir', required=True)
+    ap.add_argument('--old-objs'); ap.add_argument('--out'); ap.add_argument('--suggest', action='store_true')
+    ap.add_argument('--map', action='append', default=[]); ap.add_argument('--pick', action='append', default=[])
+    ap.add_argument('--body-slot'); ap.add_argument('--custom-body')
+    ap.add_argument('--unit'); ap.add_argument('--axes', default='x,y,z')
+    ap.add_argument('--anchor', default='custom-body', choices=['custom-body', 'origin', 'primary'])
+    ap.add_argument('--shift', default='0,0,0'); ap.add_argument('--primary-name', default='Primary')
+    ap.add_argument('--allow-centered', action='store_true'); ap.add_argument('--report')
+    a = ap.parse_args()
+
+    inst = parse_rbxm(a.old_rbxm); mp = mesh_parts(inst)
+
+    # ---------------- suggest mode: print the two tables and stop
+    if a.suggest:
+        print('OLD RIG slots (MeshParts):  inst  mesh id  path  size(studs)  studs/unit  colour')
+        for p in mp:
+            spu = (p['size'][0] / p['initial'][0]) if p['initial'] else float('nan')
+            print(f"  {p['id']:>4} {p['mesh']:>16}  {p['path']:<55} size=({p['size'][0]:.3f},{p['size'][1]:.3f},{p['size'][2]:.3f}) s/u={spu:.4f} color={p['color']}")
+        print('\nCUSTOM files:  name  vertices  bbox size  bbox centre (custom units)')
+        for fn in sorted(os.listdir(a.custom_dir)):
+            if fn.lower().endswith('.obj'):
+                o = read_obj(os.path.join(a.custom_dir, fn)); V = o['v']
+                print(f"  {fn:<30} v={len(V):6d} size={np.round(V.max(0)-V.min(0),4)} centre={np.round((V.max(0)+V.min(0))/2,4)}")
+        return
+    if not a.out or not a.map or not a.unit or not a.body_slot:
+        die("need --out, --unit, --body-slot and at least one --map (use --suggest first). "
+            "--unit is mandatory: ASK THE USER what one unit of the custom OBJs means (studs / same as the old RenderMesh OBJs / a number).")
+    os.makedirs(a.out, exist_ok=True)
+    picks = {p.split('=')[0]: int(p.split('=')[1]) for p in a.pick}
+
+    def find_part(old_id):
+        c = [p for p in mp if p['mesh'] == old_id]
+        if old_id in picks: c = [p for p in c if p['id'] == picks[old_id]]
+        if len(c) != 1:
+            die(f"old mesh {old_id} matches {len(c)} parts (need exactly 1): " +
+                '; '.join(f"instance {p['id']} = {p['path']}" for p in mp if p['mesh'] == old_id) +
+                "\n  -> ASK THE USER which part is the normal one, then pass --pick OLDID=INSTANCE.")
+        return c[0]
+
+    # ---------------- mapping custom file -> old slot (many files may share one slot)
+    maps = []
+    for m in a.map:
+        fn, old_id = m.split('=')
+        path = os.path.join(a.custom_dir, fn)
+        if not os.path.isfile(path): die(f"custom file {path} not found.")
+        maps.append((fn, old_id))
+    if len({fn for fn, _ in maps}) != len(maps): die("a custom file is mapped twice.")
+    slots = {}
+    for fn, old_id in maps: slots.setdefault(old_id, find_part(old_id))
+    body = find_part(a.body_slot)
+
+    # ---------------- rotation: every slot must share the body's rotation
+    def M(p):
+        if isinstance(p['M'][0], str):
+            die(f"part {p['path']} has rotation id {p['rot_id']} that rbxm_dump.py does not know. "
+                "Get an .rbxmx export or the Studio Lua output, or ASK THE USER.")
+        return np.array(p['M'], float)
+    Mb = M(body)
+    for p in list(slots.values()):
+        if not np.allclose(M(p), Mb, atol=1e-3):
+            die(f"slot {p['path']} is rotated differently from the body slot. Not supported. ASK THE USER.")
+
+    # ---------------- scale of the old rig
+    ratios = []
+    for p in list(slots.values()) + [body]:
+        if p['initial']: ratios += list(np.array(p['size']) / np.array(p['initial']))
+    if not ratios:
+        if not a.old_objs: die("this rbxm has no InitialSize; pass --old-objs so the old scale can be measured, or ASK THE USER.")
+        for p in list(slots.values()) + [body]:
+            V = read_obj(os.path.join(a.old_objs, f"RenderMesh_{p['mesh']}.obj"))['v']
+            ratios += list(np.array(p['size']) / (V.max(0) - V.min(0)))
+    S_old = float(np.median(ratios))
+    print(f"S_old = {S_old:.4f} studs per old mesh unit (spread {min(ratios):.4f}..{max(ratios):.4f})")
+    if a.old_objs:
+        chk = []
+        for p in list(slots.values()) + [body]:
+            fp = os.path.join(a.old_objs, f"RenderMesh_{p['mesh']}.obj")
+            if os.path.isfile(fp):
+                V = read_obj(fp)['v']; chk += list(np.array(p['size']) / (V.max(0) - V.min(0)))
+        if chk: print(f"  cross-check with the old OBJ files: {np.median(chk):.4f}")
+
+    # ---------------- offsets of the slots from the old body slot (body-local studs)
+    O = {oid: Mb.T @ (np.array(p['pos']) - np.array(body['pos'])) for oid, p in slots.items()}
+    Q = np.zeros(3)
+    if a.anchor == 'primary':
+        pr = [i for i, x in inst.items() if x['Name'] == a.primary_name and x['parent'] == inst[body['id']]['parent']]
+        if len(pr) != 1: die(f"cannot find exactly one part named '{a.primary_name}' next to the body slot. ASK THE USER (or use --anchor origin/custom-body).")
+        (_, _), ppos = inst[pr[0]]['props']['CFrame']
+        Q = Mb.T @ (np.array(ppos) - np.array(body['pos']))
+
+    # ---------------- unit, axes, shift
+    c = S_old if a.unit == 'old-mesh' else 1.0 if a.unit == 'studs' else float(a.unit)
+    A = parse_axes(a.axes); shift = np.array([float(x) for x in a.shift.split(',')])
+    print(f"unit: 1 custom unit = {c:.4f} studs ; axes matrix rows (old x,y,z from custom):\n{A.astype(int)}")
+
+    # ---------------- read custom files, sanity checks
+    C = {fn: read_obj(os.path.join(a.custom_dir, fn)) for fn, _ in maps}
+    for fn, o in C.items():
+        if len(o['v']) == 0 or not o['faces']: die(f"{fn} has no vertices or no faces.")
+    cent = []
+    for fn, o in C.items():
+        V = o['v']; ext = V.max(0) - V.min(0); ctr = (V.max(0) + V.min(0)) / 2
+        cent.append(bool(np.all(np.abs(ctr) <= 0.002 * np.maximum(ext, 1e-9) + 1e-6)))
+    if all(cent) and len(C) > 1 and not a.allow_centered:
+        die("every custom file is centred on its own bounding box, so the offsets between your parts are NOT in the files "
+            "(same situation as the old RenderMesh OBJs). ASK THE USER how the parts should be arranged "
+            "(an assembled export, or the offsets in studs); use --allow-centered only to stack them all at one point on purpose.")
+    body_fn = a.custom_body or next((fn for fn, oid in maps if oid == a.body_slot), None)
+    if a.anchor == 'custom-body':
+        if not body_fn or body_fn not in C: die("--anchor custom-body needs --custom-body FILE (the custom file that plays the body).")
+        Vb = C[body_fn]['v']; u0 = (Vb.max(0) + Vb.min(0)) / 2
+    else:
+        u0 = np.zeros(3)
+    if body_fn and body_fn in C:
+        cb = (C[body_fn]['v'].max(0) + C[body_fn]['v'].min(0)) / 2
+        print(f"custom file origin lies {np.round(c * (A @ (-cb)), 3)} studs from the custom body's bbox centre (body-local axes): "
+              f"anchor '{a.anchor}' puts " + {'custom-body': "that bbox centre", 'origin': "the file origin", 'primary': "the file origin"}[a.anchor] +
+              " at " + ("the old body slot centre." if a.anchor != 'primary' else "the old Primary part."))
+    # hint for the unit question
+    if body_fn and body_fn in C:
+        ext = np.sort(C[body_fn]['v'].max(0) - C[body_fn]['v'].min(0))[::-1]; old_ext = np.sort(np.array(body['size']))[::-1]
+        print(f"unit hint: custom body extents {np.round(ext,3)} custom units; old body slot {np.round(old_ext,3)} studs -> "
+              f"if they were meant to be the same size 1 unit = {old_ext[0]/ext[0]:.3f} studs (this is a HINT, the user decides)")
+
+    # ---------------- transform and write one OBJ per slot
+    rep = dict(S_old=S_old, unit_studs=c, A=A.tolist(), u0=u0.tolist(), Q=Q.tolist(), shift=shift.tolist(), anchor=a.anchor, slots=[], parts=[])
+    for oid, p in slots.items():
+        blocks = []; names = []
+        for fn, o_id in maps:
+            if o_id != oid: continue
+            o = C[fn]; V = o['v']
+            wanted = Q + shift + c * (A @ (V - u0).T).T                # body-local studs
+            Vn = (wanted - O[oid]) / S_old
+            N = (A @ o['vn'].T).T if len(o['vn']) else o['vn']
+            if len(N): N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+            blocks.append(dict(v=Vn, tail=o['tail'], vt=o['vt'], vn=N, faces=o['faces'])); names.append(fn)
+            ctr_w = (wanted.max(0) + wanted.min(0)) / 2; sz_w = wanted.max(0) - wanted.min(0)
+            rep['parts'].append(dict(file=fn, slot=oid, wanted_centre_studs=ctr_w.round(4).tolist(), size_studs=sz_w.round(4).tolist(), verts=len(V), faces=len(o['faces'])))
+        outname = names[0]
+        hdr = f"slot {oid} ({p['path']}): " + (' + '.join(names))
+        write_obj(os.path.join(a.out, outname), blocks, hdr)
+        rep['slots'].append(dict(old_mesh=oid, instance=p['id'], path=p['path'], O_studs=O[oid].round(4).tolist(), out_file=outname, merged=names))
+        print(f"slot {oid} <- {names}  -> {outname}   O={O[oid].round(3)}")
+
+    # ---------------- verify from the files just written
+    print("\nVERIFY (in-game = old slot position + S_old * written vertices):")
+    worst = 0.0
+    for s in rep['slots']:
+        W = read_obj(os.path.join(a.out, s['out_file'])); V = W['v']; off = 0
+        for fn in s['merged']:
+            n = len(C[fn]['v']); blk = V[off:off + n]; off += n
+            ctr = (blk.max(0) + blk.min(0)) / 2 * S_old + np.array(s['O_studs'])
+            want = next(x for x in rep['parts'] if x['file'] == fn)['wanted_centre_studs']
+            e = np.abs(ctr - np.array(want)).max(); worst = max(worst, e)
+            print(f"  {fn:<28} centre {ctr.round(3)}  size {((blk.max(0)-blk.min(0))*S_old).round(3)}  error {e:.5f}")
+        if len(W['faces']) != sum(len(C[fn]['faces']) for fn in s['merged']): die("face count changed - bug.")
+    print(f"  worst centre error {worst:.5f} studs (expect < 0.0005)")
+    if a.report: json.dump(rep, open(a.report, 'w'), indent=1)
+
+if __name__ == '__main__': main()
+#### END FILE: place_custom.py
+
+=====================================================================================
+ APPENDIX C - preview_custom.py  (pictures: custom set as supplied vs result on the old rig)
+=====================================================================================
+
+#### BEGIN FILE: preview_custom.py
+#!/usr/bin/env python3
+"""preview_custom.py - side and top pictures to check a place_custom.py run.
+  python3 preview_custom.py report.json --custom-dir CUSTOM --out-dir OUT --png check.png
+Top pair  : the custom set exactly as you supplied it (assembled), converted to studs with the same unit/axes/anchor.
+Bottom pair: what the OLD RIG will show: each written OBJ drawn at its old slot position (S_old * vertices + slot offset).
+The two must look identical. Body-relative studs; barrel axis = local x. Needs numpy + matplotlib.
+"""
+import sys, json, argparse, os, numpy as np
+import matplotlib; matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.collections import PolyCollection
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from place_custom import read_obj
+ap = argparse.ArgumentParser(); ap.add_argument('report'); ap.add_argument('--custom-dir', required=True)
+ap.add_argument('--out-dir', required=True); ap.add_argument('--png', required=True); ap.add_argument('--flip', action='store_true')
+a = ap.parse_args(); R = json.load(open(a.report)); A = np.array(R['A']); u0 = np.array(R['u0']); Q = np.array(R['Q']); sh = np.array(R['shift'])
+cols = ['#555', '#e8a0b0', '#c9b27a', '#222', '#7aa0c9', '#c00', '#6a9', '#a6a']
+fig, axs = plt.subplots(2, 2, figsize=(15, 8))
+def draw(ax, items, i, j, title):
+    for V, F, c in items:
+        ax.add_collection(PolyCollection([V[[k - 1 for k in f]][:, [i, j]] for f in F], facecolors=c, edgecolors='k', linewidths=.08, alpha=.7))
+    allv = np.vstack([V for V, _, _ in items]); ax.set_xlim(allv[:, i].min() - .3, allv[:, i].max() + .3)
+    ax.set_ylim(allv[:, j].min() - .3, allv[:, j].max() + .3); ax.set_aspect('equal'); ax.set_title(title, fontsize=9)
+    if a.flip: ax.invert_xaxis()
+slot_col = {s['old_mesh']: cols[n % len(cols)] for n, s in enumerate(R['slots'])}
+custom, result = [], []
+for p in R['parts']:
+    o = read_obj(os.path.join(a.custom_dir, p['file'])); W = Q + sh + R['unit_studs'] * (A @ (o['v'] - u0).T).T
+    custom.append((W, [[x[0] for x in f] for f in o['faces']], slot_col[p['slot']]))
+for s in R['slots']:
+    o = read_obj(os.path.join(a.out_dir, s['out_file'])); W = o['v'] * R['S_old'] + np.array(s['O_studs'])
+    result.append((W, [[x[0] for x in f] for f in o['faces']], slot_col[s['old_mesh']]))
+for col, (i, j, nm) in enumerate([(0, 1, 'side (x,y)'), (0, 2, 'top (x,z)')]):
+    draw(axs[0][col], custom, i, j, 'CUSTOM set as supplied, ' + nm); draw(axs[1][col], result, i, j, 'RESULT on the old rig, ' + nm)
+plt.tight_layout(); plt.savefig(a.png, dpi=65)
+#### END FILE: preview_custom.py
+
+=====================================================================================
+ APPENDIX D - selftest_identity.py  (proves the tools work: old rig placed on itself)
+=====================================================================================
+
+#### BEGIN FILE: selftest_identity.py
+#!/usr/bin/env python3
+"""selftest_identity.py - proves place_custom.py works in YOUR environment using only the old rig.
+Step 1  build:   python3 selftest_identity.py build --old-rbxm old.rbxm --old-objs DIR --body-slot BODYID \
+                      --ids ID1,ID2,... [--pick OLDID=INSTANCE ...] --out CUSTOM_DIR
+        -> writes custom_<id>.obj = the old OBJs assembled in studs (each old OBJ * S_old + its slot offset)
+           and prints the exact place_custom.py command to run next.
+Step 2  run that command (--unit studs --anchor origin).
+Step 3  compare: python3 selftest_identity.py compare --old-objs DIR --placed OUTDIR --ids ID1,ID2,...
+        -> every number must be < 0.0001: placing the old rig on itself must give the old OBJs back unchanged.
+"""
+import argparse, os, sys, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rbxm_dump import parse_rbxm, mesh_parts
+ap = argparse.ArgumentParser(); ap.add_argument('mode', choices=['build', 'compare'])
+ap.add_argument('--old-rbxm'); ap.add_argument('--old-objs', required=True); ap.add_argument('--body-slot')
+ap.add_argument('--ids', required=True); ap.add_argument('--pick', action='append', default=[])
+ap.add_argument('--out'); ap.add_argument('--placed'); a = ap.parse_args()
+ids = a.ids.split(',')
+rv = lambda p: np.array([[float(x) for x in l.split()[1:4]] for l in open(p) if l.startswith('v ')])
+if a.mode == 'build':
+    mp = mesh_parts(parse_rbxm(a.old_rbxm)); picks = {p.split('=')[0]: int(p.split('=')[1]) for p in a.pick}
+    def part(i):
+        c = [p for p in mp if p['mesh'] == i and (i not in picks or p['id'] == picks[i])]
+        if len(c) != 1: sys.exit(f"STOP: mesh {i} matches {len(c)} parts; add --pick {i}=INSTANCE")
+        return c[0]
+    body = part(a.body_slot); M = np.array(body['M'], float); S = float(np.median(np.array(body['size']) / np.array(body['initial'])))
+    os.makedirs(a.out, exist_ok=True); maps = []
+    for i in ids:
+        p = part(i); O = M.T @ (np.array(p['pos']) - np.array(body['pos'])); out = []
+        for l in open(os.path.join(a.old_objs, f'RenderMesh_{i}.obj')):
+            if l.startswith('v '):
+                v = np.array([float(x) for x in l.split()[1:4]]) * S + O; l = 'v %.6f %.6f %.6f\n' % tuple(v)
+            out.append(l)
+        open(os.path.join(a.out, f'custom_{i}.obj'), 'w').write(''.join(out)); maps.append(f'--map custom_{i}.obj={i}')
+    print('now run:\npython3 place_custom.py --old-rbxm', a.old_rbxm, '--custom-dir', a.out, '--out PLACED_DIR --unit studs --anchor origin --body-slot', a.body_slot, ' '.join(maps), ' '.join('--pick ' + p for p in a.pick))
+else:
+    worst = 0
+    for i in ids:
+        d = np.abs(rv(os.path.join(a.placed, f'custom_{i}.obj')) - rv(os.path.join(a.old_objs, f'RenderMesh_{i}.obj'))).max(); worst = max(worst, d)
+        print(f'  {i}: max vertex difference {d:.6f}')
+    print('SELF-TEST', 'PASSED' if worst < 1e-4 else 'FAILED', f'(worst {worst:.6f})')
+#### END FILE: selftest_identity.py
+
+=====================================================================================
+ APPENDIX E - studio_dump.lua  (fallback when an rbxm cannot be parsed)
+=====================================================================================
+
+#### BEGIN FILE: studio_dump.lua
+-- Paste into Roblox Studio's Command Bar with the weapon model selected (View > Command Bar).
+-- Prints one line per MeshPart / Attachment / Part. Paste the output back to the AI.
+-- (Standard Roblox API; not run in the environment where this guide was written.)
+local function f(c)
+	local t = {c:GetComponents()}
+	for i = 1, #t do t[i] = string.format("%.5f", t[i]) end
+	return table.concat(t, " ")          -- x y z R00 R01 R02 R10 R11 R12 R20 R21 R22
+end
+local root = game:GetService("Selection"):Get()[1]
+for _, d in ipairs(root:GetDescendants()) do
+	if d:IsA("MeshPart") then
+		print("MESH|" .. d:GetFullName() .. "|" .. d.MeshId .. "|" ..
+			string.format("%.5f %.5f %.5f", d.Size.X, d.Size.Y, d.Size.Z) .. "|" .. f(d.CFrame))
+	elseif d:IsA("Attachment") then
+		print("ATT|" .. d:GetFullName() .. "|" .. f(d.CFrame))   -- CFrame is relative to the parent part
+	elseif d:IsA("BasePart") then
+		print("PART|" .. d:GetFullName() .. "|" .. f(d.CFrame))
+	end
+end
+#### END FILE: studio_dump.lua
+
+=====================================================================================
+ APPENDIX F - refit_set.py  (second pass on a placed set: scale, sights on the aim line, jungle-pivot fix)
+=====================================================================================
+ Needs numpy and rbxm_dump.py (v2). Example (Wildcat / dartcat):
+   python3 refit_set.py --rbxm wildcat.rbxm --in PLACED --out FIXED \
+      --map dartcat_body.obj=83884702080665 --map dartcat_accents.obj=75392286602848 \
+      --map dartcat_magup.obj=83070615292783 --map dartcat_magdown.obj=95562281570535 \
+      --jungle dartcat_magup.obj,dartcat_magdown.obj --scale-from-spacing --sight-tip 3.45
+
+#### BEGIN FILE: refit_set.py
+#!/usr/bin/env python3
+"""refit_set.py - SECOND PASS: re-fit an already placed custom set (the slot-space OBJs written by place_custom.py
+or by another agent) to a rig: uniform scale, sights on the aim line, jungle-mag pivot. No original custom files needed.
+
+A placed OBJ is recoverable:  world = M_slot * (S_old * v) + P_slot   (M_slot from the rbxm rotation id).
+We rebuild the assembled weapon in world studs, apply  X' = S*X + T , then write  v' = M^T (X' - P_slot) / S_old.
+Only 'v' x y z change (vertex colours, vt, vn, faces, comments stay). Uniform scale + translation never touches normals.
+
+Usage (the Wildcat / dartcat job):
+  python3 refit_set.py --rbxm wildcat.rbxm --in IN_DIR --out OUT_DIR \
+     --map dartcat_body.obj=83884702080665 --map dartcat_accents.obj=75392286602848 \
+     --map dartcat_magup.obj=83070615292783 --map dartcat_magdown.obj=95562281570535 \
+     --jungle dartcat_magup.obj,dartcat_magdown.obj --scale-from-spacing --sight-tip 3.45
+Options:
+  --scale S | --scale-from-spacing   uniform scale (spacing = |z offset of the two mag slots| / z thickness of mag A)
+  --sight-tip Y     height (world, in the INPUT assembly) of the tips of the sights; read it with check_set.py --profile
+  --sight-above D   how far the sight tips stand above the aim line (default 0.04; old rig ~0.06)
+  --aim-y Y         aim line height; default = mean of the rig's _aim_lookat / _aim_position attachments
+  --jungle A,B      A = mag seated in the well, B = its flipped partner. B is re-placed so the rig's flip swaps them.
+  --pivot-model N   name of the model holding the flip pivot part 'Primary' (default Magazine)
+  --no-collinear    do not slide the gun in x to make the A-B offset run along the mag's own axis
+  --shift=sx,sy,sz extra world nudge in studs (after everything else). NEGATIVE values need the '=' form: --shift=-0.8,0,0
+  --pick ID=INST    for duplicated mesh ids (as place_custom.py)
+Exit code 2 = a human decision is needed ("STOP: ...").
+"""
+import argparse, os, sys, json
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rbxm_dump import parse_rbxm, mesh_parts, attachments, find_parts
+
+def die(m): print('\nSTOP: ' + m); sys.exit(2)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--rbxm', required=True); ap.add_argument('--in', dest='indir', required=True); ap.add_argument('--out', required=True)
+    ap.add_argument('--map', action='append', default=[]); ap.add_argument('--pick', action='append', default=[])
+    ap.add_argument('--scale'); ap.add_argument('--scale-from-spacing', action='store_true')
+    ap.add_argument('--sight-tip', type=float); ap.add_argument('--sight-above', type=float, default=0.04)
+    ap.add_argument('--aim-y', type=float); ap.add_argument('--jungle'); ap.add_argument('--pivot-model', default='Magazine')
+    ap.add_argument('--no-collinear', action='store_true'); ap.add_argument('--shift', default='0,0,0'); ap.add_argument('--report')
+    a = ap.parse_args()
+    inst = parse_rbxm(a.rbxm); mp = mesh_parts(inst)
+    picks = {p.split('=')[0]: int(p.split('=')[1]) for p in a.pick}
+    def find_slot(mid):
+        c = [p for p in mp if p['mesh'] == mid]
+        if mid in picks: c = [p for p in c if p['id'] == picks[mid]]
+        if len(c) != 1: die(f"old mesh {mid} matches {len(c)} parts: " + '; '.join(f"inst {p['id']} {p['path']}" for p in mp if p['mesh'] == mid) + " -> ASK THE USER, then --pick ID=INSTANCE")
+        return c[0]
+    maps = [m.split('=') for m in a.map]
+    if not maps: die('need at least one --map FILE=OLDMESHID')
+    slot = {fn: find_slot(mid) for fn, mid in maps}
+    for fn, p in slot.items():
+        if isinstance(p['M'][0], str): die(f"{p['path']} has unknown rotation id {p['rot_id']} (extend ROT_IDS or use an .rbxmx export)")
+    ratios = []
+    for p in slot.values():
+        if p['initial']: ratios += list(np.array(p['size']) / np.array(p['initial']))
+    if not ratios: die('no InitialSize in the rbxm: cannot get studs-per-unit of the old rig')
+    S_old = float(np.median(ratios)); print(f'S_old = {S_old:.4f} studs per mesh unit')
+    def read(fn):
+        L = open(os.path.join(a.indir, fn), encoding='utf8', errors='replace').read().split('\n')
+        idx = [i for i, l in enumerate(L) if l.startswith('v ')]
+        V = np.array([[float(x) for x in L[i].split()[1:4]] for i in idx]); return L, idx, V
+    D = {fn: read(fn) for fn, _ in maps}
+    Mof = lambda fn: np.array(slot[fn]['M'], float); Pof = lambda fn: np.array(slot[fn]['pos'], float)
+    W0 = {fn: (Mof(fn) @ (D[fn][2] * S_old).T).T + Pof(fn) for fn in D}
+    # ---- rig facts
+    att = {x['name']: np.array(x['world']) for x in attachments(inst)}
+    if a.aim_y is not None: aim_y = a.aim_y; z0 = float(att['_aim_lookat'][2]) if '_aim_lookat' in att else -0.0
+    else:
+        if '_aim_lookat' not in att or '_aim_position' not in att: die('no _aim_lookat/_aim_position attachments: pass --aim-y (and ask the user where the sights must be)')
+        aim_y = float((att['_aim_lookat'][1] + att['_aim_position'][1]) / 2); z0 = float((att['_aim_lookat'][2] + att['_aim_position'][2]) / 2)
+    if a.sight_tip is None: die('need --sight-tip (run check_set.py --profile and read the height of the sight tips)')
+    print(f'aim line y = {aim_y:.4f}, centreline z = {z0:.4f}')
+    # ---- scale
+    pair = a.jungle.split(',') if a.jungle else None
+    spacing = None
+    if pair:
+        for f in pair:
+            if f not in D: die(f'--jungle file {f} is not in --map')
+        zA, zB = slot[pair[0]]['pos'][2], slot[pair[1]]['pos'][2]; spacing = zB - zA     # signed z offset of slot B from slot A
+    if a.scale: S = float(a.scale)
+    elif a.scale_from_spacing:
+        if not pair: die('--scale-from-spacing needs --jungle')
+        thick = np.ptp(W0[pair[0]][:, 2]); S = abs(spacing) / thick
+        print(f'scale from spacing: |{spacing:.4f}| / mag thickness {thick:.4f} = {S:.4f}')
+    else: die('need --scale S or --scale-from-spacing')
+    ty = (aim_y + a.sight_above) - S * a.sight_tip; tz = z0 * (1 - S)
+    T = np.array([0.0, ty, tz]); sh = np.array([float(x) for x in a.shift.split(',')])
+    W1 = {fn: S * W0[fn] + T for fn in W0}
+    # ---- jungle pair
+    if pair:
+        A, B = pair; cA = W1[A].mean(0)
+        pv = find_parts(inst, 'Primary', a.pivot_model)
+        if len(pv) != 1: die(f"cannot find exactly one part 'Primary' inside a model named '{a.pivot_model}' (the flip pivot). Found {len(pv)}. ASK THE USER what the mags rotate about.")
+        P = np.array(pv[0][2]); mid = (Pof(A) + Pof(B)) / 2
+        print(f'flip pivot {P.round(4)}; midpoint of the two mag slots {mid.round(4)}' + ('' if np.abs(P - mid).max() < 0.01 else '   <-- NOT the midpoint: check the pivot assumption'))
+        # is B really A turned 180 degrees about z?  (needs identical vertex order)
+        if len(W0[A]) == len(W0[B]):
+            Pc, Qc = W0[A] - W0[A].mean(0), W0[B] - W0[B].mean(0); R = np.diag([-1., -1, 1])
+            err = np.abs((R @ Pc.T).T - Qc).max()
+            print(f'B is A turned 180 deg about z: max error {err:.5f}' + ('' if err < 1e-3 else '   <-- NOT a 180 deg copy: the flip will not look right; ask the user'))
+        else: print('WARNING: mags A and B have different vertex counts, cannot check the 180 deg relation')
+        if not a.no_collinear:
+            xy = W1[A][:, :2] - W1[A][:, :2].mean(0); d = np.linalg.svd(xy, full_matrices=False)[2][0]; d = d * np.sign(-d[1] if d[1] else 1)
+            k = 2 * (cA[1] - P[1]) / abs(d[1]); Ax = P[0] - k * d[0] / 2        # want B-A = k*d and B-A = 2(P-A)
+            tx = Ax - cA[0]
+        else: tx = 0.0
+        W1 = {fn: W1[fn] + np.array([tx, 0, 0]) for fn in W1}; T[0] = tx
+        cA = W1[A].mean(0); tgt = np.array([2 * P[0] - cA[0], 2 * P[1] - cA[1], cA[2] + spacing])
+        W1[B] = W1[B] + (tgt - W1[B].mean(0))
+        print(f'mag A centre {cA.round(4)}  mag B centre {W1[B].mean(0).round(4)}')
+    W1 = {fn: W1[fn] + sh for fn in W1}
+    os.makedirs(a.out, exist_ok=True)
+    for fn in D:
+        L, idx, _ = D[fn]; Vn = (Mof(fn).T @ (W1[fn] - Pof(fn)).T).T / S_old
+        for i, v in zip(idx, Vn):
+            t = L[i].split(); L[i] = ' '.join(['v'] + ['%.6f' % x for x in v] + t[4:])
+        if L and L[0].startswith('#'): L[0] += f'  [refit: scale x{S:.3f}, sights on aim line' + (', jungle pivot fixed' if pair else '') + ']'
+        open(os.path.join(a.out, fn), 'w').write('\n'.join(L))
+    print(f'T = {T.round(4)}  scale = {S:.4f}  -> wrote {len(D)} files to {a.out}')
+    if a.report: json.dump(dict(S=S, T=T.tolist(), S_old=S_old, aim_y=aim_y, files=dict(maps)), open(a.report, 'w'), indent=1)
+if __name__ == '__main__': main()
+#### END FILE: refit_set.py
+
+=====================================================================================
+ APPENDIX G - check_set.py  (numbers and pictures: attachments, sizes, sight profile, flip test, unused slots, triangles)
+=====================================================================================
+   python3 check_set.py --rbxm wildcat.rbxm --dir FIXED --map ... (same maps) \
+      --jungle dartcat_magup.obj,dartcat_magdown.obj --profile dartcat_body.obj,dartcat_accents.obj --png check.png
+
+#### BEGIN FILE: check_set.py
+#!/usr/bin/env python3
+"""check_set.py - numeric + picture check of a placed set against the rig (run it BEFORE delivering, and on anyone else's work).
+  python3 check_set.py --rbxm old.rbxm --dir PLACED --map a.obj=ID --map b.obj=ID [--jungle MAGA,MAGB] [--profile a.obj,b.obj] [--png out.png]
+Prints: the old rig's key attachments (world), every file's world size/position, the sight profile (--profile),
+sights vs aim line, how far the gun extends past muzzle/eye, the flip test for a jungle pair, and the old slots that stay UNUSED.
+"""
+import argparse, os, sys
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rbxm_dump import parse_rbxm, mesh_parts, attachments, find_parts
+def rd(path):
+    V = [];  F = []
+    for l in open(path, errors='replace'):
+        if l.startswith('v '): V.append([float(x) for x in l.split()[1:4]])
+        elif l.startswith('f '): F.append([int(t.split('/')[0]) for t in l.split()[1:]])
+    return np.array(V), F
+ap = argparse.ArgumentParser(); ap.add_argument('--rbxm', required=True); ap.add_argument('--dir', required=True)
+ap.add_argument('--map', action='append', default=[]); ap.add_argument('--pick', action='append', default=[]); ap.add_argument('--jungle')
+ap.add_argument('--profile'); ap.add_argument('--png'); ap.add_argument('--pivot-model', default='Magazine'); a = ap.parse_args()
+inst = parse_rbxm(a.rbxm); mp = mesh_parts(inst); picks = {p.split('=')[0]: int(p.split('=')[1]) for p in a.pick}
+def slot(mid):
+    c = [p for p in mp if p['mesh'] == mid and (mid not in picks or p['id'] == picks[mid])]
+    if len(c) != 1: sys.exit(f'STOP: mesh {mid} matches {len(c)} parts (use --pick)')
+    return c[0]
+maps = [m.split('=') for m in a.map]; S = float(np.median([x for p in mp if p['initial'] for x in np.array(p['size']) / np.array(p['initial'])]))
+att = {x['name']: np.array(x['world']) for x in attachments(inst)}
+print(f'S_old = {S:.4f} studs/unit')
+for k in ('_muzzle', '_grip', '_center', '_aim_lookat', '_aim_position'):
+    if k in att: print(f'  rig attachment {k:<14} world {att[k].round(3)}')
+W = {}; F = {}
+for fn, mid in maps:
+    V, F[fn] = rd(os.path.join(a.dir, fn)); p = slot(mid); W[fn] = (np.array(p['M'], float) @ (V * S).T).T + np.array(p['pos'])
+    print(f'  {fn:<24} world x {W[fn][:,0].min():.3f}..{W[fn][:,0].max():.3f}  y {W[fn][:,1].min():.3f}..{W[fn][:,1].max():.3f}  z {W[fn][:,2].min():.3f}..{W[fn][:,2].max():.3f}   size {np.ptp(W[fn],axis=0).round(3)}')
+print('\nTRIANGLE BUDGET (Roblox rejects meshes above a per-mesh triangle limit; as far as known ~21,844 - confirm the current limit):')
+for fn, _ in maps:
+    tri = sum(len(f) - 2 for f in F[fn]); print(f'  {fn:<24} {tri:>7} triangles' + ('   <-- over 21,844: decimate or split before upload' if tri > 21844 else ''))
+if a.profile:
+    G = np.vstack([W[f] for f in a.profile.split(',')]); print('\nTOP PROFILE (highest vertex per 0.1 stud in x): the sights are the peaks')
+    for x0 in np.arange(np.floor(G[:, 0].min() * 10) / 10, G[:, 0].max(), 0.1):
+        m = (G[:, 0] >= x0) & (G[:, 0] < x0 + .1)
+        if m.any(): print(f'  x {x0:6.2f}..{x0+.1:5.2f}  top y {G[m,1].max():.3f}')
+if '_aim_lookat' in att and '_aim_position' in att and a.profile:
+    ay = (att['_aim_lookat'][1] + att['_aim_position'][1]) / 2; G = np.vstack([W[f] for f in a.profile.split(',')])
+    print(f'\naim line y = {ay:.3f}; highest point of the gun {G[:,1].max():.3f} (old sights stood ~0.06 above the line; if the gun top is far below/above, the sights are off)')
+    print(f'gun extends x {G[:,0].min():.3f} .. {G[:,0].max():.3f}; eye (_aim_position) at x {att["_aim_position"][0]:.3f}, muzzle attachment x {att["_muzzle"][0]:.3f}')
+if a.jungle:
+    A, B = a.jungle.split(','); pv = find_parts(inst, 'Primary', a.pivot_model)
+    if len(pv) != 1: print('jungle test skipped: no unique pivot part')
+    else:
+        P = np.array(pv[0][2]); zs = np.array(slot(dict(maps)[B])['pos'])[2] - np.array(slot(dict(maps)[A])['pos'])[2]
+        fl = lambda X: np.column_stack([2 * P[0] - X[:, 0], 2 * P[1] - X[:, 1], X[:, 2] - zs])
+        e = np.abs(fl(W[B]) - W[A]).max() if len(W[A]) == len(W[B]) else float('nan')
+        print(f'\nJUNGLE FLIP TEST (180 deg about z through the pivot {P.round(3)}, z shift {-zs:+.4f}): flipped B vs A max error {e:.5f}  (0 = perfect)')
+        print(f'  A centre {W[A].mean(0).round(3)}  B centre {W[B].mean(0).round(3)}  midpoint {((W[A].mean(0)+W[B].mean(0))/2).round(3)}  (must equal the pivot)')
+        print(f'  A is {W[A].mean(0)[1]-P[1]:+.3f} above the pivot; after a flip it sits at y {2*P[1]-W[A].mean(0)[1]:.3f} (must be where B hangs, NOT far below the gun)')
+used = {mid for _, mid in maps}
+print('\nOLD SLOTS NOT USED (they keep drawing their old mesh: user must hide them):')
+for p in mp:
+    if p['mesh'] not in used: print(f"  inst {p['id']:>3} mesh {p['mesh']}  {p['path']}  size {np.round(p['size'],3)}")
+if a.png:
+    import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+    from matplotlib.collections import PolyCollection
+    cols = ['#e8a33d', '#222', '#3b6fd8', '#2a9d4b', '#a33', '#a6a']; n = 2 if a.jungle else 1
+    fig, axs = plt.subplots(n, 1, figsize=(14, 6 * n)); axs = np.atleast_1d(axs)
+    for k in range(n):
+        for c, (fn, _) in zip(cols, maps):
+            X = W[fn].copy()
+            if k == 1 and fn in a.jungle.split(','): X = np.column_stack([2 * P[0] - X[:, 0], 2 * P[1] - X[:, 1], X[:, 2]])
+            axs[k].add_collection(PolyCollection([X[[i - 1 for i in f]][:, :2] for f in F[fn]], facecolors=c, edgecolors='none', alpha=.5))
+        for nm, mk in (('_muzzle', 'r+'), ('_grip', 'r+'), ('_aim_lookat', 'r+'), ('_aim_position', 'r+')):
+            if nm in att: axs[k].plot(att[nm][0], att[nm][1], mk); axs[k].annotate(nm, att[nm][:2], fontsize=7)
+        if '_aim_lookat' in att: axs[k].axhline((att['_aim_lookat'][1] + att['_aim_position'][1]) / 2, color='r', lw=.5)
+        if a.jungle and len(pv) == 1: axs[k].plot(P[0], P[1], 'm*', ms=12)
+        axs[k].autoscale_view(); axs[k].set_aspect('equal'); axs[k].set_title('as placed (side view, red line = aim line, magenta star = mag flip pivot)' if k == 0 else 'after the mag flip (jungle pair rotated 180 deg about the pivot)')
+    plt.tight_layout(); plt.savefig(a.png, dpi=60); print('wrote', a.png)
+#### END FILE: check_set.py
+
+=====================================================================================
+ APPENDIX H - mag_shorten.py  (remove rounds from a magazine OBJ, join, lift; see III.2)
+=====================================================================================
+   python3 mag_shorten.py IN.obj OUT.obj --remove 5 --lift 0.175      (needs numpy + scipy; triangles only)
+   Reproduced the delivered dartcat mags byte-for-byte. --lift moves toward the gun (away from the green base block).
+
+#### BEGIN FILE: mag_shorten.py
+#!/usr/bin/env python3
+"""mag_shorten.py - shorten a magazine OBJ by removing whole darts/rounds from the middle, join the two halves, optionally
+move the whole mag along its own axis. Used on the dartcat jungle mags (3,547 verts / 6,848 tris, vertex colours on v lines).
+
+  python3 mag_shorten.py IN.obj OUT.obj --remove 5 --lift 0.175
+      --remove N  number of rounds (separate coloured pieces) to remove, counted from the 2nd round next to the base end
+      --lift L    move the whole result by L units along the mag axis TOWARD THE GUN (= away from the base end, toward the
+                  tip/round end). Use a negative number to move toward the base end. (The dartcat job used 0.175.)
+      --base-rgb r,g,b   colour of the base block (default 0.26,0.72,0.0 = the green base)
+      --round-rgb r,g,b  colours of the rounds, up to 2, ';' separated (default purple 0.4662,0.2693,0.5047 ; orange 0.79,0.47,0.19)
+
+WHAT IT ASSUMES (check these first, see Part III.2):
+  * the mag is one long curved frame with ONE big base block (the colour --base-rgb) at one end, and a row of equally
+    spaced rounds inside a window. Rounds are separate pieces (vertex-welded components) except where neighbours touch.
+  * the base end is found from the base colour; "toward the gun" is the opposite end.
+  * the mag is only slightly curved; the far half is turned about z by the difference of the two local tangents.
+It does NOT change the base block, UVs or the vertex colours. Faces crossing a cut plane are split (position, colour, uv, normal
+interpolated). Frame vertices near the seam are blended sideways onto the base-side outline (fixes a taper step).
+Needs numpy + scipy. Prints every number it used.
+"""
+import sys, argparse, collections
+import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.csgraph import connected_components
+
+def load(fn):
+    V=[];C=[];VT=[];VN=[];F=[];hdr=[]
+    for l in open(fn):
+        p=l.split()
+        if not p: continue
+        if l.startswith('v '): V.append(list(map(float,p[1:4]))); C.append(list(map(float,p[4:7])) if len(p)>=7 else [1,1,1])
+        elif l.startswith('vt '): VT.append(list(map(float,p[1:3])))
+        elif l.startswith('vn '): VN.append(list(map(float,p[1:4])))
+        elif l.startswith('f '): F.append([tuple(int(y) if y else 0 for y in (x.split('/')+['',''])[:3]) for x in p[1:]])
+        elif l.startswith('#'): hdr.append(l.rstrip())
+    return dict(V=np.array(V),C=np.array(C),VT=np.array(VT),VN=np.array(VN),F=F,hdr=hdr)
+
+def run(src, dst, nremove=5, lift=0.0, base=(0.26,0.72,0.0), rounds=((0.4662,0.2693,0.5047),(0.79,0.47,0.19))):
+    m=load(src); V=m['V']; C=m['C']; VT=m['VT']; VN=m['VN']; F=m['F']; hdr=m['hdr'][:1]
+    if any(len(f)!=3 for f in F): sys.exit('STOP: triangulate the mag first (faces must be triangles).')
+    tri=np.array([[c[0]-1 for c in f] for f in F]); tuv=np.array([[c[1]-1 for c in f] for f in F]); tn=np.array([[c[2]-1 for c in f] for f in F])
+    BASE=np.array(base)
+    mu=V.mean(0); _,_,vt=np.linalg.svd(V-mu,full_matrices=False); ax=vt[0].copy(); ax[2]=0; ax/=np.linalg.norm(ax)
+    gm=(np.abs(C-BASE)<0.06).all(1)
+    if ((V[gm]-mu)@ax).mean()<0: ax=-ax          # ax now points from the shaft toward the base block
+    t=(V-mu)@ax
+    fc=C[tri].mean(1)
+    isround=np.zeros(len(tri),bool)
+    for rc in rounds: isround|=np.linalg.norm(fc-np.array(rc),axis=1)<0.06
+    key=np.round(V,5); _,inv=np.unique(key,axis=0,return_inverse=True); inv=inv.ravel(); n=inv.max()+1
+    a=inv[tri[isround]]
+    r=np.concatenate([a[:,0],a[:,1],a[:,2]]); c=np.concatenate([a[:,1],a[:,2],a[:,0]])
+    k,lab=connected_components(sp.coo_matrix((np.ones(len(r)),(r,c)),shape=(n,n)),directed=False)
+    dface=np.full(len(tri),-1); dface[isround]=lab[a[:,0]]
+    info=[]
+    for cc in sorted(set(dface[isround])):
+        vi=np.unique(tri[dface==cc]); info.append((cc,t[vi].mean(),len(vi)))
+    info.sort(key=lambda x:-x[1])                  # base side first
+    one=min(x[2] for x in info)                    # vertex count of ONE round
+    std=[x for x in info if x[2]<=1.25*one]; merged=[x for x in info if x[2]>1.25*one]
+    assert len(merged)==1, 'expected exactly one fused group of rounds at the far end; inspect the mag (III.2)'
+    mfi=np.where(dface==merged[0][0])[0]; mv=np.unique(tri[mfi]); nm=int(round(merged[0][2]/float(one)))
+    tm=t[mv]; cen=np.linspace(tm.min(),tm.max(),nm)
+    for _ in range(50):
+        asg=np.argmin(np.abs(tm[:,None]-cen[None]),1); cen=np.array([tm[asg==i].mean() for i in range(nm)])
+    cen=np.sort(cen)[::-1]; asg=np.argmin(np.abs(tm[:,None]-cen[None]),1)
+    P=[V[np.unique(tri[dface==x[0]])].mean(0)[:2] for x in std]+[V[mv[asg==i]].mean(0)[:2] for i in range(nm)]
+    P=np.array(P); nd=len(P)
+    rem=list(range(1,1+nremove)); far=list(range(1+nremove,nd))
+    print('rounds',nd,'| keep 1 at the base,','remove',rem,'| far group',far)
+    tc=(np.c_[P,np.zeros(nd)]-mu)@ax
+    px=np.polyfit(tc,P[:,0],2); py=np.polyfit(tc,P[:,1],2)
+    cl=lambda tt: np.array([np.polyval(px,tt),np.polyval(py,tt)])
+    def tang(tt):
+        d=np.array([np.polyval(np.polyder(px),tt),np.polyval(np.polyder(py),tt)]); return d/np.linalg.norm(d)
+    t_hi=(tc[0]+tc[rem[0]])/2; t_lo=(tc[rem[-1]]+tc[far[0]])/2
+    ch=cl(t_hi); cl_=cl(t_lo); th=tang(t_hi); tl=tang(t_lo)
+    ang=np.arctan2(th[1],th[0])-np.arctan2(tl[1],tl[0]); print('cut planes t_hi %.4f t_lo %.4f, turn of the far part %.2f deg'%(t_hi,t_lo,np.degrees(ang)))
+    R=np.array([[np.cos(ang),-np.sin(ang)],[np.sin(ang),np.cos(ang)]])
+    side=lambda pts,pc,nr:(pts[:,:2]-pc)@nr
+    sd_lo=side(V[tri.reshape(-1)],cl_,tl).reshape(-1,3); sd_hi=side(V[tri.reshape(-1)],ch,th).reshape(-1,3)
+    newV=[];newC=[];newVT=[];newVN=[];faces=[];vmode=[];vround=[]
+    CUR=[False]
+    def corner(ti,j): return [V[tri[ti,j]].copy(),C[tri[ti,j]],VT[tuv[ti,j]],VN[tn[ti,j]].copy()]
+    def tf(p,vec=False):
+        q=p.copy(); q[:2]=R@p[:2] if vec else R@(p[:2]-cl_)+ch; return q
+    def emit(cs,mode):
+        idx=[]
+        for p,c,u,nv in cs:
+            if mode=='far': p=tf(p); nv=tf(nv,True)
+            newV.append(p);newC.append(c);newVT.append(u);newVN.append(nv); vmode.append(mode); vround.append(CUR[0])
+            idx.append((len(newV),len(newVT),len(newVN)))
+        faces.append(idx)
+    def lerp(a,b,s): return [a[0]+(b[0]-a[0])*s,a[1]+(b[1]-a[1])*s,a[2]+(b[2]-a[2])*s,(lambda v:v/np.linalg.norm(v))(a[3]+(b[3]-a[3])*s)]
+    def clip_poly(cs,d):
+        pos=[];neg=[];n_=len(cs)
+        for i in range(n_):
+            j=(i+1)%n_
+            if d[i]>=0: pos.append(cs[i])
+            if d[i]<=0: neg.append(cs[i])
+            if (d[i]>0 and d[j]<0) or (d[i]<0 and d[j]>0):
+                x=lerp(cs[i],cs[j],d[i]/(d[i]-d[j])); pos.append(x);neg.append(x)
+        return pos,neg
+    fan=lambda poly:[[poly[0],poly[i],poly[i+1]] for i in range(1,len(poly)-1)] if len(poly)>=3 else []
+    stdcomp={x[0]:i for i,x in enumerate(std)}
+    for ti in range(len(tri)):
+        cs=[corner(ti,j) for j in range(3)]; CUR[0]=bool(isround[ti])
+        if isround[ti]:
+            cc=dface[ti]
+            if cc==merged[0][0]: emit(cs,'far')
+            else:
+                i=stdcomp[cc]
+                if i==0: emit(cs,'base')
+                elif i in rem: pass
+                else: emit(cs,'far')
+            continue
+        dl=sd_lo[ti]; dh=sd_hi[ti]
+        if (dh>=0).all() and (dh>0).any(): emit(cs,'base'); continue
+        if (dl<=0).all(): emit(cs,'far'); continue
+        if (dh<=0).all() and (dl>=0).all(): continue
+        pos,neg=clip_poly(cs,dh)
+        for tr in fan(pos): emit(tr,'base')
+        for tr in fan(neg):
+            p2,n2=clip_poly(tr,[(np.array(c[0][:2])-cl_)@tl for c in tr])
+            for t2 in fan(n2): emit(t2,'far')
+    Vn=np.array(newV);Cn=np.array(newC);VTn=np.array(newVT);VNn=np.array(newVN);vm=np.array(vmode);vd=np.array(vround)
+    sdn=(Vn[:,:2]-ch)@th
+    fs=np.where((np.abs(sdn)<2e-4)&(vm=='far'))[0]; bs=np.where((np.abs(sdn)<2e-4)&(vm=='base'))[0]
+    nrm=np.array([-th[1],th[0]])
+    uf=(Vn[fs,:2]-ch)@nrm; ub=(Vn[bs,:2]-ch)@nrm
+    lm=lambda u: np.array([u.min(),u[u<0].max(),u[u>0].min(),u.max()])
+    lf,lb=lm(uf),lm(ub); print('seam landmarks (outer-left, inner-left, inner-right, outer-right) far',lf.round(3),'base',lb.round(3))
+    allu=(Vn[:,:2]-ch)@nrm; allv=(Vn[:,:2]-ch)@th
+    w=np.clip(1+allv/0.12,0,1); w=w*w*(3-2*w)
+    tgt=np.interp(allu,lf,lb)+np.where(allu<lf[0],allu-lf[0],0)+np.where(allu>lf[3],allu-lf[3],0)
+    mvv=(vm=='far')&(~vd)&(allv<=1e-6); du=(tgt-allu)*w*mvv
+    Vn[:,0]+=du*nrm[0]; Vn[:,1]+=du*nrm[1]
+    Vn=Vn-np.array([ax[0],ax[1],0])*lift          # ax points to the base, so '-' = toward the gun/tip end
+    def dd(A,nd): _,i,iv=np.unique(np.round(A,nd),axis=0,return_index=True,return_inverse=True); return i,iv.ravel()
+    iv,invv=dd(np.c_[Vn,Cn],6); ivt,invt=dd(VTn,6); ivn,invn=dd(VNn,5)
+    Vn,Cn,VTn,VNn=Vn[iv],Cn[iv],VTn[ivt],VNn[ivn]
+    faces=[[(invv[x-1]+1,invt[y-1]+1,invn[z-1]+1) for x,y,z in f] for f in faces]
+    L=hdr[:]
+    for p,c in zip(Vn,Cn): L.append('v %.6f %.6f %.6f %.4f %.4f %.4f'%(p[0],p[1],p[2],c[0],c[1],c[2]))
+    L+=['vt %.6f %.6f'%tuple(u) for u in VTn]+['vn %.6f %.6f %.6f'%tuple(n) for n in VNn]+['f '+' '.join('%d/%d/%d'%x for x in f) for f in faces]
+    open(dst,'w').write('\n'.join(L)+'\n')
+    ext=(Vn-Vn.mean(0))@ax; print('wrote',dst,'verts',len(Vn),'tris',len(faces),'length along axis %.4f'%(ext.max()-ext.min()))
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(); ap.add_argument('src'); ap.add_argument('dst'); ap.add_argument('--remove',type=int,default=5)
+    ap.add_argument('--lift',type=float,default=0.0); ap.add_argument('--base-rgb',default='0.26,0.72,0.0'); ap.add_argument('--round-rgb',default='0.4662,0.2693,0.5047;0.79,0.47,0.19')
+    a=ap.parse_args()
+    run(a.src,a.dst,a.remove,a.lift,tuple(map(float,a.base_rgb.split(','))),tuple(tuple(map(float,s.split(','))) for s in a.round_rgb.split(';')))
+#### END FILE: mag_shorten.py
+
+=====================================================================================
+ APPENDIX I - fix_vcolors.py  (two-colour palette snap, mixed-face split, normal repair; see III.3)
+=====================================================================================
+   python3 fix_vcolors.py IN.obj OUT.obj [--thr 0.2]      (needs numpy)
+   Reproduced the delivered body/accent files byte-for-byte. Geometry (positions, UVs, face indices, winding) is not touched.
+
+#### BEGIN FILE: fix_vcolors.py
+#!/usr/bin/env python3
+"""fix_vcolors.py - clean vertex colours and bad normals of an OBJ whose v lines carry colours (v x y z r g b), WITHOUT moving geometry.
+
+  python3 fix_vcolors.py IN.obj OUT.obj [--thr 0.2]
+
+Palette = the two most common exact colours in the file (two-colour parts: e.g. green+purple body, white+orange accents).
+ 1. every vertex colour is snapped to the palette; vertices > 0.05 away from BOTH palette colours are 'unknown' and take their
+    colour from the faces around them (neighbour vote over shared edges)
+ 2. every FACE gets one palette colour (vote of its known vertices; ties by neighbour faces); a vertex used by faces of two
+    colours is duplicated in place (same position, same vn/vt) so no face shows a gradient. Mixed faces afterwards: 0.
+ 3. normals: any corner whose stored vn points against / sideways to its own face (dot < --thr, default 0.2 = about 78 degrees)
+    gets a smoothed normal (area-weighted average of the faces at that vertex within 60 degrees of this face).
+    Other normals untouched. Winding NOT changed. Positions, UVs, face indices unchanged. Handles quads / n-gons.
+Needs numpy only. Prints counts. Only suitable for parts that really have two colours; for more colours extend the palette.
+"""
+import sys,numpy as np,collections
+THR=0.2
+def parse(fn):
+    L=open(fn).read().split('\n')
+    pre=[];V=[];C=[];vt=[];vn=[];F=[];post=[]
+    for l in L:
+        p=l.split()
+        if not p: continue
+        if l.startswith('v '): V.append(list(map(float,p[1:4])));C.append(list(map(float,p[4:7])))
+        elif l.startswith('vt '): vt.append(l)
+        elif l.startswith('vn '): vn.append(l)
+        elif l.startswith('f '): F.append([tuple(int(y) for y in x.split('/')) for x in p[1:]])
+        elif not V: pre.append(l)
+        else: post.append(l)
+    return pre,np.array(V),np.array(C),vt,vn,F,post
+def run(fn,out,THR=THR):
+    pre,V,C,vt,vn,F,post=parse(fn)
+    VN=np.array([list(map(float,l.split()[1:4])) for l in vn])
+    u,c=np.unique(C,axis=0,return_counts=True);P=u[np.argsort(-c)[:2]]
+    d=np.linalg.norm(C[:,None]-P[None],axis=2);near=d.argmin(1);dm=d.min(1)
+    known=np.where(dm<0.05,near,-1)
+    nv=len(V)
+    # ---- face colors
+    nf=len(F); fcol=np.full(nf,-1)
+    for fi,f in enumerate(F):
+        cnt=collections.Counter(known[x[0]-1] for x in f if known[x[0]-1]>=0)
+        if len(cnt)==1: fcol[fi]=next(iter(cnt))
+        elif len(cnt)>1:
+            (a,ca),(b,cb)=cnt.most_common(2)
+            if ca>cb: fcol[fi]=a
+    # edge neighbors
+    em=collections.defaultdict(list)
+    for fi,f in enumerate(F):
+        for i in range(len(f)):
+            a,b=f[i][0],f[(i+1)%len(f)][0]; em[tuple(sorted((a,b)))].append(fi)
+    nbr=collections.defaultdict(set)
+    for fl in em.values():
+        for a in fl:
+            for b in fl:
+                if a!=b: nbr[a].add(b)
+    for _ in range(50):
+        todo=np.where(fcol<0)[0]
+        if not len(todo): break
+        ch=0
+        for fi in todo:
+            cnt=collections.Counter(fcol[n] for n in nbr[fi] if fcol[n]>=0)
+            if cnt:
+                (a,ca)=cnt.most_common(1)[0]
+                if len(cnt)==1 or ca>cnt.most_common(2)[1][1]: fcol[fi]=a;ch+=1
+        if not ch: break
+    unresolved=(fcol<0).sum()
+    for fi in np.where(fcol<0)[0]:  # fallback nearest of first vertex
+        fcol[fi]=near[F[fi][0][0]-1]
+    # changed faces vs plain nearest-vertex vote
+    # ---- split verts per color
+    newV=[list(v)+list(P[near[i]]) for i,v in enumerate(V)]  # placeholder
+    usage=collections.defaultdict(set)
+    for fi,f in enumerate(F):
+        for x in f: usage[x[0]-1].add(fcol[fi])
+    outV=[];vmap={}
+    for i in range(nv):
+        cols=sorted(usage[i]) if usage[i] else [near[i]]
+        for cc in cols:
+            vmap[(i,cc)]=len(outV); outV.append((V[i],P[cc]))
+    split=sum(1 for i in range(nv) if len(usage[i])>1)
+    # ---- normals
+    # per-vertex adjacent faces + geometric normals/areas
+    fnorm=[];farea=[]
+    for f in F:
+        Q=np.array([V[x[0]-1] for x in f]);n=np.zeros(3)
+        for i in range(len(Q)): n+=np.cross(Q[i],Q[(i+1)%len(Q)])
+        L=np.linalg.norm(n);fnorm.append(n/L if L>1e-14 else n);farea.append(L)
+    fnorm=np.array(fnorm);farea=np.array(farea)
+    vfs=collections.defaultdict(list)
+    for fi,f in enumerate(F):
+        for x in f: vfs[x[0]-1].append(fi)
+    newvn=[];vnkey={};fixed=0
+    def addvn(n):
+        k=tuple(np.round(n,5))
+        if k not in vnkey: vnkey[k]=len(VN)+len(newvn)+1;newvn.append(n)
+        return vnkey[k]
+    outF=[]
+    for fi,f in enumerate(F):
+        row=[]
+        for x in f:
+            vi=x[0]-1;ni=x[2]
+            nrm=VN[ni-1]
+            if farea[fi]>1e-14 and nrm@fnorm[fi]<THR:
+                s=np.zeros(3)
+                for g in vfs[vi]:
+                    if farea[g]>1e-14 and fnorm[g]@fnorm[fi]>0.5: s+=fnorm[g]*farea[g]
+                L=np.linalg.norm(s); n2=s/L if L>1e-12 else fnorm[fi]
+                if n2@fnorm[fi]<=0: n2=fnorm[fi]
+                ni=addvn(n2);fixed+=1
+            row.append('%d/%d/%d'%(vmap[(vi,fcol[fi])]+1,x[1],ni))
+        outF.append('f '+' '.join(row))
+    lines=pre[:]
+    for p,c in outV: lines.append('v %.6f %.6f %.6f %.4f %.4f %.4f'%(p[0],p[1],p[2],c[0],c[1],c[2]))
+    lines+=vt+vn+['vn %.4f %.4f %.4f'%tuple(n) for n in newvn]+post+outF
+    open(out,'w').write('\n'.join(lines)+'\n')
+    offp=(dm>1e-4).sum()
+    print(fn,'palette',P.round(4).tolist(),'| off-palette verts snapped',offp,'| unknown-color verts',(known<0).sum(),'| verts split',split,'| verts',nv,'->',len(outV),'| unresolved faces',unresolved,'| normal corners fixed',fixed,'| new vn',len(newvn))
+if __name__=='__main__':
+    import argparse
+    ap=argparse.ArgumentParser(); ap.add_argument('src'); ap.add_argument('dst'); ap.add_argument('--thr',type=float,default=0.2); a=ap.parse_args()
+    run(a.src,a.dst,a.thr)
+#### END FILE: fix_vcolors.py
+
+END OF FILE
+(user here) hai! this guide is lacking quite a lot of information... the original ai who wrote this did a similer job, but this was written in theory, not in practice. also, more information was appended without the "dartcat" being done. it's mag is quite broken. im using grok and claude interchangeably since i hit limits quite often. sad. this was definently a hard first try of the guide though. i already tried making a wildcat version, but the mag was messing me up a bunch.
