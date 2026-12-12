@@ -1,0 +1,1090 @@
+RIOT SHIELD / DOVE SHIELD JOB NOTES   (handoff file, guide Part IV format; ASCII)
+
+1. USER'S INTENTIONS
+ - Put the custom "dove shield" wing parts onto the old riot shield rig (riot_sheild.rbxm), mesh-slot replacement.
+ - USER-STATED pairing: glass -> 110079517522085, rim -> 105366735052924, base -> 116193367281665.
+ - USER-STATED: custom parts were already resized by the user against the original riot shield; do not change size much.
+
+2. FILES AND FACTS
+ - Inputs: riot_sheild.rbxm; dove_shield_base/glass/rim.obj (Blender 5.2 exports, assembled, v/vt/vn, no vertex colours,
+   mostly quads); RenderMesh_<id>.obj for the 3 slots (old meshes, each centred on its own bbox); dove_shield.obj (earlier
+   file with all feathers; the 3 parts above are the later split).
+ - Rig (VERIFIED by rbxm_dump): all MeshParts rotation id 2 (identity), so local axes = world axes. S_old = 2.0000 studs per
+   old mesh unit (Size/InitialSize, all axes). Slots, world studs:
+   116193367281665 base  5.72 x 8.58 x 0.71  pos y 3.816 z -0.016  colour (44,44,44)   = body slot, offset O=(0,0,0)
+   110079517522085 glass 4.40 x 1.80 x 0.60  pos y 5.889 z -0.082  colour (125,129,150)  O=(0, 2.073,-0.066)
+   105366735052924 rim   6.24 x 8.81 x 1.48  pos y 3.813 z  0.180  colour (25,25,25)     O=(0,-0.003, 0.196)
+   82949430589970  (unused) 3.78 x 2.59 x 0.66 pos y 5.907 z -0.145; 17001777607 tiny charm mesh (unused)
+   Attachments (world): _center (-289.914,3.813,-0.021); _grip (-288.198,2.598,0.907); _riot_shield_back (-289.850,4.400,1.400).
+   All parts are in Body/ (static); no moving group, no flip pivot in this rig.
+ - Custom bbox sizes (custom units): base 3.863x3.259x1.041, glass 3.493x2.869x0.938, rim 3.652x3.739x0.875;
+   combined 3.866 x 3.739 x 1.041, y-up, thin axis = z (same orientation as the old OBJs).
+
+3. DECISIONS
+ - Unit: 1 custom unit = 1 old-mesh unit = 2.0 studs (--unit old-mesh). INFERRED, because the user sized the set against the old
+   OBJs; as studs the wing would be 3.9 studs wide vs the old shield 6.2. User has NOT confirmed.
+ - Axes identity (x,y,z). INFERRED from matching thin axis; not confirmed by the user.
+ - Anchor custom-body (default): base bbox centre on the old body slot centre; shift 0. Not confirmed by the user.
+ - Quads split into triangles (shorter diagonal) after placement; faces/uv/normals otherwise untouched.
+
+4. ROUND 11 Dec 2026
+ REQUEST: place the three parts on the three named slots, keep the user's size.
+ DONE: tools extracted from guide edition 3 (Appendices A-I unchanged). Identity self-test PASSED (0.000000).
+   place_custom.py --unit old-mesh --axes x,y,z --anchor custom-body --custom-body dove_shield_base.obj
+   --body-slot 116193367281665 --map base=116193367281665 --map glass=110079517522085 --map rim=105366735052924 --old-objs OLD
+   VERIFY centre errors <= 0.00002 studs. preview_custom.py: both rows identical.
+ RESULT (studs, world axes): base 7.725 x 6.518 x 2.083, glass 6.986 x 5.738 x 1.875, rim 7.303 x 7.478 x 1.749.
+   Old shield for comparison 6.238 x 8.810 x 1.481 (wing about +24 % wider, -15 % lower, +40 % thicker).
+ OUTPUT FILES (riot_shield/): base_slot_116193367281665.obj 3541 tris, glass_slot_110079517522085.obj 6220 tris,
+   rim_slot_105366735052924.obj 1510 tris (all under the ~21,844 budget; limit figure unconfirmed).
+ CHECKS: self-test, VERIFY block, preview pictures, check_set.py (unused slots, triangle counts). Picture looked at.
+ NOT CHECKED: in game; wrap/colour look per slot; whether hands/grip line up with the wing (the _grip attachment lies among
+   the lower feathers); camera clipping; whether the Roblox importer accepts the files.
+
+5. STATE AFTER THIS ROUND
+ - Live files: the three OBJs in riot_shield/ (names carry the slot id).
+ - Old slot 82949430589970 (inst 8) still draws the old mesh: the user must hide it. Tiny charm mesh can stay.
+ - Open questions for the user: is 2.0 studs per unit right? Is the anchor right (wing position on the rig, grip)? Screenshots
+   of the result in game from the side and front would settle size and position.
+ - Next knobs (one at a time): --unit (size), --shift sx,sy,sz in studs (position; use the = form for negative values), --anchor.
+
+6. ROUND 2 (glass thinning)
+ REQUEST: glass slot renders as glass in game and sits between base and rim; 236 overlapping feathers make it look cloudy.
+   User asked to remove some feathers from the middle of the glass part.
+ DONE: split glass OBJ into connected components (= feathers, 236, 21-31 tris each), removed the 59 (25 %) whose centroid is
+   nearest the wing bbox centre in x/y (elliptical distance, feathers touching the bbox edge are never removed, so the outline
+   and size are unchanged). Vertices/vt/vn re-indexed, nothing moved. Glass now 4831 tris (was 6220), 177 feathers.
+   A 40 % cut (94 feathers) was tried and rejected: it split the wing in two pieces.
+ TOOL: thin_glass.py src.obj dst.obj fraction  (fraction 0.25 used; raise for clearer, lower for denser).
+ NOT CHECKED: in game look; which feathers the user means by "middle" (chosen by x/y centre, not by depth z).
+ NEXT KNOBS: fraction; or choose by depth (z) if cloudiness comes from front-to-back stacking.
+
+ ROUND 2b (replaces the 25 % cut above; user wanted some feathers left in the middle)
+   The 25 % cut emptied the centre. Now the central zone (nearest 45 % of feathers to the bbox centre, edge feathers excluded)
+   is thinned: every 3rd feather kept, the other 2 of 3 removed. 71 removed, 165 feathers / 4409 tris remain; middle is sparse
+   but not empty. Tool: thin_glass2.py src dst 0.45. Knobs: zone fraction (0.45) and keep ratio (1 in 3).
+   NOT CHECKED in game.
+
+ ROUND 3 (z-fighting, user screenshot of the wing in game)
+   Screenshot cannot show flicker (one frame); geometry measured instead. Every feather is an open single sheet; 259 sheets
+   (base 38 incl. one 2600-tri body kept fixed, glass 165, rim 56). Many stacked sheets sat < 0.005 studs apart, most pair
+   contacts are shallow crossings (normal, left alone).
+   FIX: zfix_vertex_solver.py  (per-vertex push of stacked, near-parallel sheet pairs apart to >= 0.02 studs, smoothed, damped,
+   per-vertex cap 0.12 studs, crossing sheet pairs ignored, base body fixed). 100 iterations.
+   RESULT (fresh denser sample points, stacked pairs): hits with gap < 0.005 studs 35268 -> 736, < 0.002 studs 17204 -> 268,
+   < 0.01 studs 69755 -> 1594. Max vertex move 0.074 studs (base 0.053, glass 0.074, rim 0.071); overall sizes change by at most 0.014 studs (rim/glass thickness)
+   v lines only changed, vt/vn/f untouched. All three OBJs rewritten (base, glass, rim).
+   NOT CHECKED: in game. Remaining flicker may sit on feather crossing lines (shallow-angle intersections), which no
+   translation can remove; fixing those would need cutting or reshaping feathers.
+
+ ROUND 4 (mirror to right wing)
+   REQUEST: flip all three parts into right wings without changing positions.
+   DONE: x -> -x on v and vn in all three slot OBJs, face winding reversed so normals still point the same way (agreement
+   with vertex normals identical to before: base 3541/3541, glass 4404/4409, rim 1509/1510). y, z untouched; vt untouched.
+   Mirror plane x = 0 of the slot frame = base bbox centre (anchor custom-body), all three slots have x offset 0, so parts keep
+   their positions relative to each other and to the rig. Glass/rim were slightly off-centre in x (-0.188 / +0.083 units) and
+   are now off-centre the opposite way, as expected for a mirror. z-fight gaps unchanged by mirroring.
+   Previous (left wing, z-fixed) files kept in left_wing_backup/.
+   NOT CHECKED: in game.
+
+7. ROUND 5 (equip animation, 12 Dec 2026)
+ REQUEST: user is animating the dove wing ("a dove wing that protects you"). Their dove_shield_equip.rbxm is choppy; make it
+   smooth like the original riotshield_equip_88688485300271.rbxm. Append work so far to these notes.
+ FILES READ (KeyframeSequence "Equip", 64 keyframes at 60 fps, t = 0 .. 1.0500 s, Priority 2, no loop):
+   original: 64 keyframes x 6 poses (HumanoidRootPart, BodyPrimary, RightArm/RightItem, LeftArm/LeftItem), every pose on every
+   frame (baked), Linear easing, weights 1 (HumanoidRootPart 0). BodyPrimary = the shield/wing root; arms are siblings under
+   HumanoidRootPart (poses relative to HumanoidRootPart).
+   user's dove file: same rig, but BodyPrimary has only 10 keys (frames 0, 8, 15, 22, 28, 33, 41, 44, 55, 63) and RightArm
+   has real poses only on frames 0, 4 and 63; frames 8..60 are Weight 0 identity placeholders (arm fades out and back in).
+   LeftArm, LeftItem, RightItem equal the original. Poses were missing, so the game linearly connected the 10 wing keys:
+   velocity jumps at every key (that is the choppiness), wing swings ~100 deg in 7 frames (frames 8-15), and the right arm
+   fades to its default pose and snaps back in the last 3 frames.
+ DONE (file dove_shield_equip_smooth.rbxm, built from the user's file so the AnimationRigData is kept):
+   - BodyPrimary: shape-preserving spline (PCHIP, zero speed at frame 0 and at the end) through the user's 10 keys,
+     rotation by quaternion spline, then a 2-frame Gaussian smoothing (--sigma 2), frame 0 pinned to the authored start.
+     Baked on all 64 frames. Result vs the user's keys: frames 0, 63 exact; fast passes (frames 8, 15, 28, 33) within
+     0.12 studs / 10 deg; holds within 0.02 studs.
+   - RightArm: ASSUMPTION (user did not say): the weight-0 frames were not intended. Arm follows the ORIGINAL arm swing and is
+     blended (smoothstep) from frame 4 to frame 55 into the user's final arm pose (frame 63 pose, exact). Frames 0 and 4 equal
+     the user's. If the user wanted the arm released/blank in the middle, say so.
+   - Other poses copied from the original (they equal the user's).
+   - Every frame has all 6 poses, Weight as original, EasingStyle/Direction Linear (0/0) like the original.
+ CHECKS: file re-read with own parser: 64 keyframes, 384 poses, names/parents/weights/easing/times identical to the original;
+   read-back matches the intended curves (max 6e-8 studs, 0.025 deg); rbxm_dump.py lists the hierarchy.
+ SMOOTHNESS (BodyPrimary, peak speed / acceleration step / peak rotation per frame): user's file as played 13.1 st/s, 0.211,
+   16.5 deg; new 13.8 st/s, 0.050, 18.2 deg; original 6.7 st/s, 0.028, 10.3 deg. So the kinks are gone (accel 4x lower) but the
+   wing move is still about 2x faster than the original shield (the user's timing: swing in frames 8-15). RightArm matches the
+   original (4.4 st/s, 0.021).
+ NOT CHECKED: in Studio / in game (no Studio here); whether the wing clears the camera mid-swing (z reaches -1.69 at frame 15);
+   whether the left arm still suits the wing (left arm is the original's); the arm assumption above.
+ TOOLS: anim_tools/ (rbxm_dump.py, kfs.py + kfs2.py = reader, rbxw.py = chunk writer, build_anim.py = curves,
+   make_equip.py = writes the .rbxm, verify_equip.py = read-back check). Run: python3 make_equip.py SIGMA OUT.rbxm
+   (SIGMA 0 = exact through the keys, 2 = used, 3 = softer). The arm blend is ARM_BLEND=(4,55) in make_equip.py.
+ NEXT KNOBS: slow the wing swing (stretch frames 8-15), SIGMA, ARM_BLEND end frame, or release the right arm.
+
+8. CURRENT STATE (after round 5)
+ - Mesh files in riot_shield/: base/glass/rim_slot_<id>.obj = RIGHT wing (mirrored), z-fight separated, glass thinned
+   (165 of 236 feathers). Left-wing versions: left_wing_backup/. Old slot 82949430589970 still draws the old mesh: hide it.
+ - Animation: dove_shield_equip_smooth.rbxm (equip). Other animations (idle, inspect, attack, ...) not started.
+ - Open questions for the user: is the 2.0 studs-per-unit size right, wing position/grip, in-game look of glass and z-fight,
+   arm assumption, equip tempo.
+
+9. ROUND 6 (equip: intended motion clarified, 12 Dec 2026)
+ USER-STATED: does NOT want the wiggle of the user's own animation. Intended wing motion: wing comes in, pushes outwards a small
+   amount, then settles back in.
+ DONE (dove_shield_equip_smooth.rbxm REPLACED; round 5 version, which kept the user's extra keys, is gone):
+   - BodyPrimary now uses only 3 of the user's keys: frame 0 (start), frame 8 (small wind-up/come-in), frame 15 (push-out peak:
+     pos -0.271,-1.062,-1.686), plus the user's final pose (frame 63: pos 0.062,-0.939,-1.383, about 8 deg) reached at frame 40
+     (SETTLE=40, argument 3 of make_equip.py) and held to frame 63. The user's keys at frames 22, 28, 33, 41, 44, 55 (the
+     side-to-side wiggle) are dropped.
+   - Curve: shape-preserving spline through those keys + 2-frame smoothing (sigma 2), frame 0 pinned. Result: wing passes its
+     final position at frame 13, push-out peak at frame 18 (0.3 s), about 0.4 studs / 14 deg past the final pose, then settles
+     with no direction reversal and is within 0.01 studs / 0.5 deg of the final pose by frame 39.
+   - RightArm blend end moved to the settle frame (ARM_BLEND = (4, 40)); same assumption as round 5 (arm follows the original
+     swing into the user's frame-63 arm pose). LeftArm/items from the original.
+   - Checks as round 5: 64 keyframes x 6 poses, names/parents/weights/easing/times equal to the original, read-back exact.
+ NOT CHECKED: in Studio / game; how big the push looks (amount comes from the user's frame-15 key; the wing travels about 1.2
+   studs in frames 8-15, about 2x the original shield's peak speed); camera clipping at the peak (z -1.67).
+ NEXT KNOBS: push amount (scale the frame-15 key toward the final pose), push timing (key frame 15), SETTLE (40 = 0.67 s),
+   SIGMA (2), slower come-in.
+ Current state (section 8) still holds, except the equip file is the round 6 version.
+
+10. ROUND 7 (equip: wing ends right of screen and closer, 12 Dec 2026)
+ REQUEST (USER-STATED): "make the wing end near the right of the screen, and closer to the screen."
+ FILES: input = dove_shield_equip_smooth_1_.rbxm (the round 6 equip file as the user uploaded it). The round 5/6 tools (anim_tools/)
+   were NOT in the container this session (reset), so a new small patcher was written (shift_end.py, Appendix J below).
+ ASSUMPTIONS (not confirmed): HumanoidRootPart axes: +X = right of screen, camera looks along -Z, so "closer" = Z less negative.
+ DONE: BodyPrimary pose positions only, in place (binary PROP chunk of class Pose, CFrame position columns rewritten; all
+   other chunks copied; the patched chunk is written uncompressed, which the format allows). Delta (dx,dy,dz) = (+0.8, 0, +0.45)
+   studs times smoothstep(frame/18), so frame 0 is unchanged, the full delta is reached at frame 18 (push-out peak) and held.
+   Final pose (frame 63) pos (0.062,-0.939,-1.383) -> (0.862,-0.939,-0.934). Rotation unchanged in this round.
+ CHECKS: dump shows 64 BodyPrimary poses; every non-BodyPrimary line of rbxm_dump output identical to the input.
+ NOT CHECKED: Studio / in game; camera clipping (wing is about 7.7 studs wide, now 0.93 studs in front); right arm still blends
+   into the user's frame-63 arm pose and was not moved to follow the wing.
+ FILE (superseded): dove_shield_equip_right_close.rbxm
+
+11. ROUND 8 (user screenshot, wrong-axis roll, 12 Dec 2026)
+ USER SCREENSHOT (in game, after round 7): wing sits in the lower right of the screen, seen from below/behind, large and spread
+   out. USER-STATED: "it needs to be rotated clockwise quite a bit since it looks like this."
+ DONE: I read that as a roll about the camera axis (Z): Rz(-35 deg * smoothstep(frame/18)) left-multiplied onto the BodyPrimary
+   rotation (negative angle = clockwise seen from the camera). File dove_shield_equip_right_close_rolled.rbxm.
+ RESULT OF THIS ROUND: WRONG. The user meant a different axis (see round 9). Lesson: "rotate clockwise" on a 3D wing in a
+   first-person view is ambiguous; ask or state the axis and look at a picture of the axes before choosing.
+ FILE (superseded, do not use): dove_shield_equip_right_close_rolled.rbxm
+
+12. ROUND 9 (yaw: right side of the wing toward the player's back, 12 Dec 2026)
+ USER-STATED: "you rolled it the wrong axis, i want the right side of the wing to be closer to my back."
+ DONE: roll removed; replaced by a yaw about the vertical (Y) axis. Ry(a) left-multiplied onto the BodyPrimary rotation with
+   a = -35 deg * smoothstep(frame/18), so the wing's +X (right) side swings toward +Z (toward the camera / the player's back).
+   Position delta of round 7 kept: (+0.8, 0, +0.45) with the same ramp. Frame 0 unchanged, full turn from frame 18 on, held.
+   35 deg is my guess (user gave no angle).
+ CHECK (wing local X axis, world components x,y,z): frame 0 (-0.238,-0.386,0.891) unchanged; frame 17 (0.762,0.015,0.648);
+   frame 63 (0.741,-0.014,0.672); before the yaw the frame 63 value was (0.992,-0.014,0.125), so the right side now points
+   about 0.67 of its length toward +Z. All non-BodyPrimary lines of the dump identical to the input.
+ NOT CHECKED: Studio / in game; which way the wing's "right side" is in the mesh (assumed local +X, since the mesh was mirrored
+   to a right wing in round 4); the turn is about the pose origin, so the wing may also move sideways or into the camera;
+   whether 35 deg is enough; clipping.
+ CURRENT FILE: dove_shield_equip_right_close_yawed.rbxm
+ NEXT KNOBS: yaw angle (argument 6 of shift_end.py), position delta (arguments 2-4), ramp end frame (argument 5, 18 now), a
+   second small compensation shift if the turn moves the wing off screen, or making the right arm follow the wing.
+
+13. CURRENT STATE (after round 9)
+ - Meshes: unchanged since section 8 (right wing, z-fight separated, glass thinned, old slot 82949430589970 must be hidden).
+ - Equip animation: dove_shield_equip_right_close_yawed.rbxm = round 6 curve (wing in, small push-out, settle at frame 40 and
+   held) + final pose shifted right/closer (+0.8, 0, +0.45 studs) + 35 deg yaw. The patcher always starts from the user's round 6
+   file, it does not stack on its own earlier outputs, so run it once with all four numbers.
+ - Open questions for the user: is 35 deg right; is the wing now too close or clipping the camera; does the right arm need to
+   follow; plus the earlier ones in section 8.
+ - Standing user request: append all work to these notes every round.
+
+APPENDIX J - shift_end.py (round 7-9 patcher; needs rbxm_dump.py from guide Appendix A in the same folder)
+ Usage: python3 shift_end.py OUT.rbxm DX DY DZ RAMP_END YAW_DEG      e.g.  ... out.rbxm 0.8 0 0.45 18 35
+ Input path SRC is set at the top (the round 6 equip file). The variable is called ROLL in the code but it now drives the YAW.
+#### BEGIN FILE: shift_end.py
+import struct, sys, math
+from rbxm_dump import *
+SRC='/mnt/user-data/uploads/dove_shield_equip_smooth_1_.rbxm'
+OUT=sys.argv[1]; DX,DY,DZ=[float(a) for a in sys.argv[2:5]]; RAMP_END=int(sys.argv[5]); ROLL=math.radians(float(sys.argv[6]))  # positive = clockwise as seen on screen
+raw=open(SRC,'rb').read(); chunks=read_chunks(raw)
+def enc_float(f):
+    x=struct.unpack('>I',struct.pack('>f',f))[0]; return ((x<<1)|(x>>31))&0xffffffff
+def interleave(vals):
+    n=len(vals); b=bytearray(4*n)
+    for i,v in enumerate(vals):
+        for j in range(4): b[j*n+i]=(v>>(8*(3-j)))&255
+    return bytes(b)
+# class ids
+cls={}; 
+for name,d in chunks:
+    if name==b'INST':
+        cid=struct.unpack('<I',d[:4])[0]; cn,p=read_str(d,4); p+=1
+        n=struct.unpack('<I',d[p:p+4])[0]; cls[cid]=(cn,n)
+pose=[c for c,(cn,n) in cls.items() if cn=='Pose'][0]; n=cls[pose][1]
+names=None
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='Name':
+            p+=1; names=[]
+            for _ in range(n): s,p=read_str(d,p); names.append(s)
+bp=[i for i,s in enumerate(names) if s=='BodyPrimary']; print(len(bp),'BodyPrimary poses')
+def sm(t): t=max(0,min(1,t)); return t*t*(3-2*t)
+new=[]; 
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='CFrame':
+            t=d[p]; p+=1; body=d[p:]; q=0
+            rots=[]; rids=[]
+            for _ in range(n):
+                rid=body[q]; q+=1; rids.append(rid)
+                if rid==0: rots.append(list(struct.unpack('<9f',body[q:q+36]))); q+=36
+                else: rots.append(None)
+            for f,i in enumerate(bp):
+                assert rots[i] is not None
+                a=-ROLL*sm(f/RAMP_END); c,sn=math.cos(a),math.sin(a)
+                R=rots[i]; M=[R[0:3],R[3:6],R[6:9]]
+                N=[[c*M[0][k]+sn*M[2][k] for k in range(3)],M[1],[-sn*M[0][k]+c*M[2][k] for k in range(3)]]  # Ry(a), a<0: +X side swings toward +Z (camera/back)
+                rots[i]=[v for row in N for v in row]
+            rotb=b''.join(bytes([rids[i]])+(struct.pack('<9f',*rots[i]) if rids[i]==0 else b'') for i in range(n))
+            rest=body[q:]; cols=[float_array(rest[4*n*k:4*n*(k+1)],n) for k in range(3)]
+            for f,i in enumerate(bp):
+                w=sm(f/RAMP_END)
+                for k,dk in enumerate((DX,DY,DZ)): cols[k][i]+=dk*w
+            enc=b''.join(interleave([enc_float(v) for v in c]) for c in cols)
+            d=d[:p]+rotb+enc
+    new.append((name,d))
+out=bytearray(raw[:32])
+for name,d in new:
+    out+=name+struct.pack('<III',0,len(d),0)+d
+open(OUT,'wb').write(out)
+#### END FILE: shift_end.py
+
+14. ROUND 10 (user screenshot after the yawed file, 12 Dec 2026)
+ USER-STATED: "still doesnt look right" (no detail given). Screenshot Screenshot_2026-12-12_122948.png, in game, equip finished,
+   player looking along a wall with sky and clouds behind.
+ WHAT I SEE (from the still only, not measured): the wing now fills most of the lower centre and the whole right half of the
+   screen; the base/glass sheets are large and overlap the view; feather tips run to the upper right; the wing is much bigger on
+   screen than the riot shield was. This fits the notes: wing about 7.7 studs wide (+24 % vs the old shield) and the final pose
+   is only about 0.93 studs in front of the root after the +0.45 closer shift, plus a 35 deg yaw about the pose origin.
+ DONE: nothing changed in the files this round. The latest file is still dove_shield_equip_right_close_yawed.rbxm.
+ ASKED THE USER: what looks wrong (size / too close, not far enough right or too far, turn direction or amount, height).
+ OPEN: waiting for the answer. Candidate fixes: pull the wing back (smaller closer delta, e.g. +0.15 instead of +0.45), shift it
+   further right, change the yaw angle, add a small height/position compensation for the yaw pivot.
+
+15. ROUND 11 (two test variants, 12 Dec 2026)
+ USER-STATED (answers to my question): the problem is "turned the wrong way, or not enough" AND "not far enough right (or too far
+   right)". The user did not say which of each. In the screenshot the wing's right-hand feathers look farther away and fainter than
+   the near base sheets, which does not match "right side closer to my back"; so either the turn went the wrong way or the
+   wing's right side is not local +X on screen. Cannot be settled from a still.
+ DONE: two files, both with the position delta changed to (+1.5, 0, +0.45) (was +0.8; ends further right), same ramp (18):
+   A = dove_equip_A_yaw60_far_right.rbxm      (shield_end.py ... 1.5 0 0.45 18 60)  same direction as before, stronger (60 deg)
+   B = dove_equip_B_yaw_opposite35_far_right.rbxm (... 1.5 0 0.45 18 -35)           opposite direction, 35 deg
+   Final pos in both: (1.562,-0.939,-0.934). Check of the wing's local X axis at frame 63 printed below in the chat reply.
+   Non-BodyPrimary lines of the dump identical to the input in both.
+ NOT CHECKED: Studio / game. Whether +1.5 is too far right (the wing may leave the view).
+ NEXT: user picks the better file (or says both wrong); then set direction and angle, and tune x. If both are wrong, ask for a
+   screenshot from the side and from above, or a description of which way the wing's outer edge should point.
+
+16. ROUND 12 (scale the wing +80 %, grow toward the tips, 12 Dec 2026)
+ REQUEST (USER-STATED): "make these +80% bigger expanding out towards the ends, not the base" (the three slot OBJs, re-uploaded as
+   base/glass/rim_slot_<id>_1_.obj = the current right-wing, z-fixed, thinned files).
+ DECISIONS (mine, not confirmed): factor 1.8 (+80 %) uniform on x, y and z (thickness too). "Base" read as the wing's root = the
+   2600-triangle body component of the base OBJ, which sits at the upper right of the wing (world bbox x 1.90..3.78, y 4.60..6.96,
+   z -0.73..0.15; centroid (2.71, 5.73, -0.34) studs); the feathers hang down and to the left from it. Anchor = that centroid, so the
+   root stays where it is and the tips move out (tips are about 5-6 studs from the anchor, the body only about 1). Tried first: a
+   least-squares convergence point of the feather axes ((0.8, 5.8)) - rejected, the top feathers run parallel, so it is not a point.
+ METHOD: world = slot position + 2.0 * v (slot positions as in section 2, x offset 0 for all three). Per slot the anchor in local units
+   is (A - pos)/2; v' = a + 1.8*(v - a), 'v' lines only (uniform scale, so vt/vn/f stay valid). Tool: scale_wing.py (Appendix K).
+   Run: python3 scale_wing.py 1.8 2.71 5.73 -0.34
+ CHECK: faces identical (3541 / 4409 / 1510 triangles, unchanged), every non-v line identical apart from one note on the header
+   comment, v lines equal A + 1.8*(w - A) to 1e-6 studs.
+ RESULT (studs, world axes): base 13.91 x 11.73 x 3.75, glass 12.58 x 10.33 x 3.39, rim 13.15 x 13.46 x 3.17 (were 7.73 x 6.52 x 2.08,
+   6.99 x 5.74 x 1.88, 7.30 x 7.48 x 1.76). World bbox of the rim: x -9.04..4.11, y -4.10..9.36, z -1.36..1.81 (reaches 4 studs below
+   the slot centre height and about 9 studs to the left of the anchor).
+ OUTPUT FILES: base_slot_116193367281665.obj, glass_slot_110079517522085.obj, rim_slot_105366735052924.obj (the names carry the slot id).
+ NOT CHECKED: in game; whether the root guess is what the user means by "base"; whether the game keeps the mesh at absolute scale
+   (the rig's MeshPart Size/InitialSize were measured against the old meshes); z-fight gaps are also 1.8x larger now, which is fine;
+   the wing is now very large for the first-person equip pose (camera clipping, how much of the screen it fills), the equip files
+   (round 11 variants) were placed for the old size.
+ NEXT KNOBS: anchor (a different root point), factor, or non-uniform (keep thickness: scale only x and y).
+ Round 11 (the two equip variants A and B) still waits for the user's pick.
+
+APPENDIX K - scale_wing.py (round 12)
+#### BEGIN FILE: scale_wing.py
+"""scale_wing.py - scale the three slot OBJs about one world anchor (the wing root).
+Usage: python3 scale_wing.py FACTOR AX AY AZ   (anchor in world studs, slot frame: world = slot_pos + 2*v, x offset 0)
+Reads from SRC dir, writes to OUT dir. Only 'v' lines change (uniform scale, so vn/vt/f stay valid)."""
+import sys, numpy as np, os
+SRC='/mnt/user-data/uploads/'; OUT='/home/claude/w/out/'; os.makedirs(OUT,exist_ok=True)
+FILES=[('base_slot_116193367281665_1_.obj',3.816,-0.016),('glass_slot_110079517522085_1_.obj',5.889,-0.082),('rim_slot_105366735052924_1_.obj',3.813,0.180)]
+S=2.0
+def load(f):
+    V=[];F=[]
+    for l in open(SRC+f):
+        p=l.split()
+        if l.startswith('v '): V.append([float(x) for x in p[1:4]])
+        elif l.startswith('f '): F.append([int(t.split('/')[0])-1 for t in p[1:]])
+    return np.array(V),F
+if __name__=='__main__':
+    k=float(sys.argv[1]); A=np.array([float(x) for x in sys.argv[2:5]])
+    for f,py,pz in FILES:
+        pos=np.array([0,py,pz]); a=(A-pos)/S
+        lines=open(SRC+f).read().split('\n'); out=[]
+        for l in lines:
+            if l.startswith('v '):
+                v=np.array([float(x) for x in l.split()[1:4]]); w=a+k*(v-a)
+                out.append('v %.6f %.6f %.6f'%tuple(w))
+            elif l.startswith('# slot') and 'scaled' not in l:
+                out.append(l+'  [scaled x%.2f about root anchor (%.2f,%.2f,%.2f) world studs]'%(k,*A))
+            else: out.append(l)
+        name=f.replace('_1_','')
+        open(OUT+name,'w').write('\n'.join(out))
+        V,_=load(name) if False else (None,None)
+
+#### END FILE: scale_wing.py
+
+17. ROUND 13 (user screenshot, equip rotation/position feedback, 12 Dec 2026)
+ USER-STATED: "i want the rotation towards the right to be less, and shift left a small ammount" (screenshot
+   1797101135400_image.png, in game, equip finished, looking at a wall; the user did not say which equip file was in use).
+ SEEN IN THE SCREENSHOT (still only): a very large white wing sheet fills the upper right of the screen and a second large piece
+   fills the lower right; several sheets show a blue/yellow/pink paint-splash pattern (probably the game's skin or a placeholder
+   texture on those slots, not geometry - not investigated). The wing sits mostly right of the crosshair.
+ DONE SO FAR: nothing changed. Which file was tested is unknown (candidates: round 11 A = yaw 60 deg, B = yaw -35 deg, both with
+   dx +1.5; or round 9 yawed file = yaw 35 deg, dx +0.8). Asked the user.
+ PLAN: reduce the yaw angle (keeping the direction of the file that was tested) and reduce dx by a small amount (about 0.3 studs),
+   rerun shift_end.py (Appendix J) from the user's round 6 file with the new numbers.
+ USER ANSWER: the file tested was A (yaw 60 deg, dx +1.5).
+ DONE (round 13): dove_equip_A2_yaw40_shift_left.rbxm = shift_end.py A2.rbxm 1.2 0 0.45 18 40 (yaw 60 -> 40 deg, same direction;
+   dx +1.5 -> +1.2 studs, i.e. 0.3 studs left; dy 0, dz +0.45, ramp 18 unchanged). Final pos (1.262,-0.939,-0.933); wing local X axis at
+   frame 63 = (0.679,-0.014,0.734) (was (0.387,-0.014,0.922) in A). Non-BodyPrimary lines identical to the input.
+   NOT CHECKED: in game. The wing meshes are also 1.8x bigger now (round 12), so it still fills a lot of the screen.
+ NEXT KNOBS: yaw (argument 6), dx (argument 2).
+
+18. ROUND 14 (meshes left, animation turns left, 12 Dec 2026)
+ USER-STATED: "shift the objs to the left, and rotate the animation more to the left instead of the right" (no amounts given).
+ DONE:
+   - Meshes: the three scaled slot OBJs (round 12, x1.8) translated by -1.0 stud in x (mesh x -0.5 units; v lines only;
+     shift_obj.py, Appendix L). Check: every vertex moved exactly -1.0 stud in x, 0 in y/z; all other lines identical except one header
+     note. Same file names (slot ids) as round 12 - the round 12 un-shifted versions are replaced; rebuild with scale_wing.py if needed.
+     The 1.0 stud is my guess. "Left" = mesh -X (screen-left at yaw 0).
+   - Animation: dove_equip_A3_yaw_left35.rbxm = shift_end.py A3.rbxm 1.2 0 0.45 18 -35 : yaw direction reversed (wing's right side now
+     swings AWAY from the camera, X axis at frame 63 = (0.885,-0.014,-0.466)), 35 deg (my guess), dx +1.2, dz +0.45 kept from round 13.
+     Pose position (1.262,-0.939,-0.933). Non-BodyPrimary lines identical to the input.
+   - Earlier equip files stay in outputs: A2 (yaw 40 toward camera) for comparison.
+ NOT CHECKED: in game. Whether "more to the left" means the wing's turn direction as done here (yaw reversed), or a bigger shift to the
+   left in position; whether 1.0 stud and 35 deg are enough.
+ NEXT KNOBS: mesh shift (shift_obj.py arg 3), yaw (shift_end.py arg 6, negative = this direction), dx (arg 2).
+
+APPENDIX L - shift_obj.py (round 14)
+#### BEGIN FILE: shift_obj.py
+"""shift_obj.py - translate slot OBJs in x (mesh units; 1 unit = 2 studs). Only 'v' lines change.
+Usage: python3 shift_obj.py SRC_DIR OUT_DIR DX_STUDS   (negative = left)"""
+import sys, os, glob
+src,out,dx=sys.argv[1],sys.argv[2],float(sys.argv[3])/2.0
+os.makedirs(out,exist_ok=True)
+for f in glob.glob(src+'/*_slot_*.obj'):
+    L=[]
+    for l in open(f).read().split('\n'):
+        if l.startswith('v '):
+            p=l.split(); L.append('v %.6f %s %s'%(float(p[1])+dx,p[2],p[3]))
+        else: L.append(l)
+    if L[0].startswith('# slot'): L[0]+='  [shifted x %+.2f studs]'%(dx*2)
+    open(out+'/'+os.path.basename(f),'w').write('\n'.join(L))
+#### END FILE: shift_obj.py
+
+19. ROUND 15 (correction of round 14, 12 Dec 2026)
+ USER-STATED (screenshot 1797101794094_image.png: wing almost edge-on, thin slivers): "i meant rotate left from the previous amount,
+   not from zero. i would like it to be rotated right, but a lot less."
+ So round 14's A3 (reversed direction, -35 deg) was a MISREADING: the turn must stay toward the right (same direction as A/A2) but be
+   reduced from the previous amount (A2 = 40 deg). Lesson: "rotate more to the left" means change relative to the current pose.
+ DONE: dove_equip_A4_yaw15.rbxm = shift_end.py A4.rbxm 1.2 0 0.45 18 15 (yaw 40 -> 15 deg, direction as A2; dx +1.2, dz +0.45
+   unchanged). Final pos (1.262,-0.939,-0.933); wing local X axis at frame 63 printed in the chat reply. Non-BodyPrimary lines identical.
+   15 deg is my guess for "a lot less". The meshes (round 14, shifted 1.0 stud left) are unchanged this round.
+ NOT CHECKED: in game; whether the mesh shift of round 14 was wanted as a position shift.
+ NEXT KNOBS: yaw (arg 6), dx (arg 2), mesh shift (shift_obj.py).
+
+20. ROUND 16 (slower, floaty, raise the arm, 12 Dec 2026)
+ USER-STATED: "make the animation slower and more floaty, and raise the arm." (no amounts; "the arm" taken to be the RightArm, the one
+   that holds the item and the only arm with user-authored poses).
+ DONE: dove_equip_A5_slow_floaty_armup.rbxm = shift_end2.py F.rbxm 1.2 0 0.45 18 15 1.8 0.5 0.06  (Appendix M). On top of A4 (yaw 15 deg,
+   dx +1.2, dz +0.45, ramp 18):
+   - Slower: all 64 keyframe Times x 1.8 (spacing 0.0167 -> 0.030 s, length 1.05 -> 1.89 s). Poses untouched by this, so the motion
+     keeps its shape; speeds drop to 1/1.8. 1.8 is my guess.
+   - Floaty: gentle damped vertical bob of the wing after the push-out peak: BodyPrimary y += 0.06 * sin(2 pi * 2u) * (1 - smoothstep(u)),
+     u = (frame-18)/45, so two soft up/down swings that fade to exactly 0 at the last frame (final pose unchanged).
+   - Arm raised: RightArm pose y += 0.5 studs * smoothstep((frame-4)/36), i.e. rises together with the arm blend and holds from frame 40;
+     RightItem follows (it is a child). Final RightArm pos (0.661,-0.593,-0.059), was (0.661,-1.093,-0.059). Wing does not follow the arm.
+ CHECKS: 64 keyframes x 6 poses; times read back (0 .. 1.89 s); BodyPrimary changed only on frames 19-62 vs A4; RightArm changed on
+   frames 5-63 vs A4; all other poses identical to the input.
+ NOT CHECKED: in game; whether 0.5 studs of arm raise is enough or too much (the arm may clip the camera); whether "raise" meant the arm
+   rotation (lifting the hand) instead of its position; 30 ms keyframe spacing looks smooth in game (data is smooth, linear easing).
+ NEXT KNOBS: time scale (arg 7), arm raise (arg 8), bob height (arg 9; 0 = no bob), yaw (arg 6), dx (arg 2).
+
+APPENDIX M - shift_end2.py (round 16; extends Appendix J: args OUT DX DY DZ RAMP_END YAW_DEG TIME_SCALE ARM_UP BOB)
+#### BEGIN FILE: shift_end2.py
+import struct, sys, math
+from rbxm_dump import *
+SRC='/mnt/user-data/uploads/dove_shield_equip_smooth_1_.rbxm'
+OUT=sys.argv[1]; DX,DY,DZ=[float(a) for a in sys.argv[2:5]]; RAMP_END=int(sys.argv[5]); ROLL=math.radians(float(sys.argv[6])); TS=float(sys.argv[7]); ARMUP=float(sys.argv[8]); BOB=float(sys.argv[9])  # positive = clockwise as seen on screen
+raw=open(SRC,'rb').read(); chunks=read_chunks(raw)
+def enc_float(f):
+    x=struct.unpack('>I',struct.pack('>f',f))[0]; return ((x<<1)|(x>>31))&0xffffffff
+def interleave(vals):
+    n=len(vals); b=bytearray(4*n)
+    for i,v in enumerate(vals):
+        for j in range(4): b[j*n+i]=(v>>(8*(3-j)))&255
+    return bytes(b)
+# class ids
+cls={}; 
+for name,d in chunks:
+    if name==b'INST':
+        cid=struct.unpack('<I',d[:4])[0]; cn,p=read_str(d,4); p+=1
+        n=struct.unpack('<I',d[p:p+4])[0]; cls[cid]=(cn,n)
+kfc=[c for c,(cn,n) in cls.items() if cn=='Keyframe'][0]; pose=[c for c,(cn,n) in cls.items() if cn=='Pose'][0]; n=cls[pose][1]
+names=None
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='Name':
+            p+=1; names=[]
+            for _ in range(n): s,p=read_str(d,p); names.append(s)
+bp=[i for i,s in enumerate(names) if s=='BodyPrimary']; ra=[i for i,s in enumerate(names) if s=='RightArm']; print(len(bp),'BodyPrimary poses')
+def sm(t): t=max(0,min(1,t)); return t*t*(3-2*t)
+new=[]; 
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='CFrame':
+            t=d[p]; p+=1; body=d[p:]; q=0
+            rots=[]; rids=[]
+            for _ in range(n):
+                rid=body[q]; q+=1; rids.append(rid)
+                if rid==0: rots.append(list(struct.unpack('<9f',body[q:q+36]))); q+=36
+                else: rots.append(None)
+            for f,i in enumerate(bp):
+                assert rots[i] is not None
+                a=-ROLL*sm(f/RAMP_END); c,sn=math.cos(a),math.sin(a)
+                R=rots[i]; M=[R[0:3],R[3:6],R[6:9]]
+                N=[[c*M[0][k]+sn*M[2][k] for k in range(3)],M[1],[-sn*M[0][k]+c*M[2][k] for k in range(3)]]  # Ry(a), a<0: +X side swings toward +Z (camera/back)
+                rots[i]=[v for row in N for v in row]
+            rotb=b''.join(bytes([rids[i]])+(struct.pack('<9f',*rots[i]) if rids[i]==0 else b'') for i in range(n))
+            rest=body[q:]; cols=[float_array(rest[4*n*k:4*n*(k+1)],n) for k in range(3)]
+            for f,i in enumerate(bp):
+                w=sm(f/RAMP_END)
+                for k,dk in enumerate((DX,DY,DZ)): cols[k][i]+=dk*w
+                # floaty bob: damped sine in y after the push-out peak, tapered to exactly 0 at the last frame
+                if f>RAMP_END:
+                    u=(f-RAMP_END)/(63-RAMP_END); cols[1][i]+=BOB*math.sin(2*math.pi*2*u)*(1-sm(u))
+            for f,i in enumerate(ra):
+                cols[1][i]+=ARMUP*sm((f-4)/36.0)
+            enc=b''.join(interleave([enc_float(v) for v in c]) for c in cols)
+            d=d[:p]+rotb+enc
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==kfc:
+        pn2,p2=read_str(d,4)
+        if pn2=='Time':
+            nk=cls[kfc][1]; tv=float_array(d[p2+1:p2+1+4*nk],nk)
+            d=d[:p2+1]+interleave([enc_float(x*TS) for x in tv])
+    new.append((name,d))
+out=bytearray(raw[:32])
+for name,d in new:
+    out+=name+struct.pack('<III',0,len(d),0)+d
+open(OUT,'wb').write(out)
+#### END FILE: shift_end2.py
+
+21. ROUND 17 (arm forward, wing up 10 %, 12 Dec 2026)
+ USER-STATED: "the arm is too close, scoot it forward. raise the shield up a tad, like 10% up."
+ DONE: dove_equip_A6_arm_forward_wing_up.rbxm = shift_end3.py H.rbxm 1.2 1.2 0.45 18 15 1.8 0.5 0.06 0.4  (Appendix N; A5 + two changes):
+   - RightArm moved 0.4 studs forward (-Z), same ramp as its raise (smoothstep from frame 4 to 40); final pos (0.661,-0.593,-0.459),
+     was (0.661,-0.593,-0.059). 0.4 is my guess.
+   - Wing (BodyPrimary) raised by dy = +1.2 studs with the usual ramp (0 at frame 0, full from frame 18): I read "10 %" as 10 % of the wing's
+     height (the scaled base mesh is 11.7 studs tall, so about 1.2). Final pos (1.262,0.261,-0.933), was y -0.939. If the user meant a
+     smaller nudge ("a tad"), this is the first thing to reduce.
+   - Slow x1.8, bob 0.06, yaw 15 deg, dx 1.2, dz 0.45 unchanged.
+ CHECKS: vs A5 only BodyPrimary (63 poses, all but frame 0) and RightArm (59 poses) changed; all other poses identical to the input.
+ NOT CHECKED: in game; whether 1.2 studs up is a "tad" in first person (the wing may now sit above the screen); the arm distance.
+ NEXT KNOBS: dy (arg 3), arm forward (arg 10), arm raise (arg 8).
+
+APPENDIX N - shift_end3.py (round 17; extends Appendix M with a 10th arg ARM_FORWARD studs, forward = -Z)
+#### BEGIN FILE: shift_end3.py
+import struct, sys, math
+from rbxm_dump import *
+SRC='/mnt/user-data/uploads/dove_shield_equip_smooth_1_.rbxm'
+OUT=sys.argv[1]; DX,DY,DZ=[float(a) for a in sys.argv[2:5]]; RAMP_END=int(sys.argv[5]); ROLL=math.radians(float(sys.argv[6])); TS=float(sys.argv[7]); ARMUP=float(sys.argv[8]); BOB=float(sys.argv[9]); ARMFWD=float(sys.argv[10])  # positive = clockwise as seen on screen
+raw=open(SRC,'rb').read(); chunks=read_chunks(raw)
+def enc_float(f):
+    x=struct.unpack('>I',struct.pack('>f',f))[0]; return ((x<<1)|(x>>31))&0xffffffff
+def interleave(vals):
+    n=len(vals); b=bytearray(4*n)
+    for i,v in enumerate(vals):
+        for j in range(4): b[j*n+i]=(v>>(8*(3-j)))&255
+    return bytes(b)
+# class ids
+cls={}; 
+for name,d in chunks:
+    if name==b'INST':
+        cid=struct.unpack('<I',d[:4])[0]; cn,p=read_str(d,4); p+=1
+        n=struct.unpack('<I',d[p:p+4])[0]; cls[cid]=(cn,n)
+kfc=[c for c,(cn,n) in cls.items() if cn=='Keyframe'][0]; pose=[c for c,(cn,n) in cls.items() if cn=='Pose'][0]; n=cls[pose][1]
+names=None
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='Name':
+            p+=1; names=[]
+            for _ in range(n): s,p=read_str(d,p); names.append(s)
+bp=[i for i,s in enumerate(names) if s=='BodyPrimary']; ra=[i for i,s in enumerate(names) if s=='RightArm']; print(len(bp),'BodyPrimary poses')
+def sm(t): t=max(0,min(1,t)); return t*t*(3-2*t)
+new=[]; 
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='CFrame':
+            t=d[p]; p+=1; body=d[p:]; q=0
+            rots=[]; rids=[]
+            for _ in range(n):
+                rid=body[q]; q+=1; rids.append(rid)
+                if rid==0: rots.append(list(struct.unpack('<9f',body[q:q+36]))); q+=36
+                else: rots.append(None)
+            for f,i in enumerate(bp):
+                assert rots[i] is not None
+                a=-ROLL*sm(f/RAMP_END); c,sn=math.cos(a),math.sin(a)
+                R=rots[i]; M=[R[0:3],R[3:6],R[6:9]]
+                N=[[c*M[0][k]+sn*M[2][k] for k in range(3)],M[1],[-sn*M[0][k]+c*M[2][k] for k in range(3)]]  # Ry(a), a<0: +X side swings toward +Z (camera/back)
+                rots[i]=[v for row in N for v in row]
+            rotb=b''.join(bytes([rids[i]])+(struct.pack('<9f',*rots[i]) if rids[i]==0 else b'') for i in range(n))
+            rest=body[q:]; cols=[float_array(rest[4*n*k:4*n*(k+1)],n) for k in range(3)]
+            for f,i in enumerate(bp):
+                w=sm(f/RAMP_END)
+                for k,dk in enumerate((DX,DY,DZ)): cols[k][i]+=dk*w
+                # floaty bob: damped sine in y after the push-out peak, tapered to exactly 0 at the last frame
+                if f>RAMP_END:
+                    u=(f-RAMP_END)/(63-RAMP_END); cols[1][i]+=BOB*math.sin(2*math.pi*2*u)*(1-sm(u))
+            for f,i in enumerate(ra):
+                cols[1][i]+=ARMUP*sm((f-4)/36.0)
+                cols[2][i]-=ARMFWD*sm((f-4)/36.0)   # forward = -Z
+            enc=b''.join(interleave([enc_float(v) for v in c]) for c in cols)
+            d=d[:p]+rotb+enc
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==kfc:
+        pn2,p2=read_str(d,4)
+        if pn2=='Time':
+            nk=cls[kfc][1]; tv=float_array(d[p2+1:p2+1+4*nk],nk)
+            d=d[:p2+1]+interleave([enc_float(x*TS) for x in tv])
+    new.append((name,d))
+out=bytearray(raw[:32])
+for name,d in new:
+    out+=name+struct.pack('<III',0,len(d),0)+d
+open(OUT,'wb').write(out)
+#### END FILE: shift_end3.py
+
+22. ROUND 18 (floaty idle, 12 Dec 2026)
+ USER-STATED: screenshot Screenshot_2026-12-12_132746.png: "this is what it looks like. it looks good, after i positioned the wings to fit
+   better." (the equip A6 with the user's own re-positioned wing meshes). REQUEST: "make a floaty idle animation where the wings go in and
+   out very slowly, like pulsing every 3 seconds, based on the equip you made." Also uploaded: riotshield_idle_113424922520630.rbxm (the
+   original idle) and base/glass/rim_slot_<id>_3_.obj.
+ USER MESH FILES (_3_): compared with my round 14 files: same vertex counts, same sizes (base 13.91 x 11.73 x 3.75 studs etc.), every
+   vertex moved by the same amount: mean delta (+0.383, -1.105, 0) mesh units = (+0.77, -2.21, 0) studs, i.e. the user moved the wing
+   about 0.77 studs right and 2.21 studs DOWN inside the mesh (net from the scaled originals: -0.23 studs x, -2.21 y). Files re-exported by
+   Blender 5.2 (face/normal order differs, triangle counts equal: 3541 / 4409 / 1510). The user's _3_ files are now the live meshes.
+   The equip A6 pose was NOT changed for them (user says it looks good).
+ ORIGINAL IDLE (read): KeyframeSequence "Idle", 141 keyframes at 60 fps (0 .. 2.333 s), Loop = true, Priority 0 (Idle), 6 poses per
+   keyframe (HumanoidRootPart, BodyPrimary, RightArm, RightItem, LeftArm, LeftItem), Linear easing, tiny drift only.
+ DONE: dove_idle_float_pulse.rbxm = idle_make.py idle2.rbxm H.rbxm 0.30 0.06 -0.12 -5 3.0 0.3  (Appendix O). Built in the original idle file
+   (same keyframe/pose structure, Loop on, priority 0), all poses baked:
+   - Base pose = the FINAL pose of the equip A6 (BodyPrimary (1.262,0.261,-0.933), 15 deg yaw; RightArm (0.661,-0.593,-0.459); LeftArm and
+     items as in the equip), so the equip hands over to the idle with no jump; frame 0 is identical to the equip's last pose.
+   - Pulse: w(t) = (1 - cos(2 pi t / 3 s)) / 2: starts at the equip pose ("in"), reaches "out" at 1.5 s, back "in" at 3.0 s, zero speed at both
+     ends. Keyframe times are stretched evenly over 3.0 s (141 keyframes, spacing 21.4 ms); last keyframe = first (checked, identical).
+   - "Out" = the wing travels (+0.30, +0.06, -0.12) studs (right, a touch up, a touch forward) and turns 5 deg so its right side swings AWAY
+     from the camera (opening; wing local X axis z 0.378 -> 0.296). "In" = the equip pose. The RightArm follows 30 % of the wing's x/y
+     movement (+0.09 x, +0.018 y). Left arm and items do not move.
+ CHECKS: 846 poses = 141 x 6, pose order as the original, first and last BodyPrimary pose identical, all frame-0 poses equal the equip final
+   poses, read-back values as intended.
+ NOT CHECKED: in game; which way "in and out" is meant (I chose sideways/forward travel plus a small opening turn; the other reading is
+   toward/away from the camera); the wing may clip the camera or leave the view at "out" (+0.3 studs right); the equip-to-idle handover
+   is only as smooth as the equip's final velocity (zero).
+ NEXT KNOBS (idle_make.py args 3-9): amplitude x/y/z, yaw (arg 6, negative = opening), period (arg 7), arm follow (arg 8).
+ Other animations still not started (inspect, attack, ...).
+
+APPENDIX O - idle_make.py (round 18; needs rbxm_dump.py, the original idle .rbxm and the equip .rbxm)
+#### BEGIN FILE: idle_make.py
+"""idle_make.py - build the floaty 'wings in and out' idle from the original idle file's structure and the equip's final pose.
+Usage: python3 idle_make.py OUT.rbxm EQUIP.rbxm AMPX AMPY AMPZ YAW_DEG PERIOD_S ARM_FOLLOW
+ pose(t) = equip final pose + w(t) * (AMPX,AMPY,AMPZ) on BodyPrimary (yaw YAW_DEG: positive = right side toward camera), w=(1-cos(2 pi t/PERIOD))/2
+ RightArm follows ARM_FOLLOW * the wing's x/y offset. 141 keyframes spread evenly over PERIOD, loop on (last = first)."""
+import struct, sys, math
+from rbxm_dump import *
+SRC='/mnt/user-data/uploads/riotshield_idle_113424922520630.rbxm'
+OUT,EQ=sys.argv[1],sys.argv[2]; AX,AY,AZ,YAW,PER,AF=[float(a) for a in sys.argv[3:9]]
+def enc_float(f):
+    x=struct.unpack('>I',struct.pack('>f',f))[0]; return ((x<<1)|(x>>31))&0xffffffff
+def interleave(vals):
+    n=len(vals); b=bytearray(4*n)
+    for i,v in enumerate(vals):
+        for j in range(4): b[j*n+i]=(v>>(8*(3-j)))&255
+    return bytes(b)
+# base = last keyframe of the equip, by pose name
+inst=parse_rbxm(EQ); ps=[v for v in inst.values() if v['class']=='Pose']
+base={}
+for p in ps[-6:]:
+    (rid,M),pos=p['props']['CFrame']; base[p['Name']]=(rid,[v for row in M for v in row] if rid==0 else None,list(pos))
+raw=open(SRC,'rb').read(); chunks=read_chunks(raw)
+cls={}
+for name,d in chunks:
+    if name==b'INST':
+        cid=struct.unpack('<I',d[:4])[0]; cn,p=read_str(d,4); p+=1; n=struct.unpack('<I',d[p:p+4])[0]; cls[cid]=(cn,n)
+kfc=[c for c,(cn,n) in cls.items() if cn=='Keyframe'][0]; pose=[c for c,(cn,n) in cls.items() if cn=='Pose'][0]
+NK=cls[kfc][1]; n=cls[pose][1]; assert n==6*NK
+names=None
+for name,d in chunks:
+    if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pose:
+        pn,p=read_str(d,4)
+        if pn=='Name':
+            p+=1; names=[]
+            for _ in range(n): s,p=read_str(d,p); names.append(s)
+times=[PER*k/(NK-1) for k in range(NK)]
+def W(t): return 0.5*(1-math.cos(2*math.pi*t/PER))
+rids=[];rots=[];pos=[[],[],[]]
+for i in range(n):
+    k=i//6; nm=names[i]; rid,R,P=base[nm]; w=W(times[k]); P=list(P)
+    if nm=='BodyPrimary':
+        P[0]+=AX*w; P[1]+=AY*w; P[2]+=AZ*w
+        a=-math.radians(YAW)*w; c,s=math.cos(a),math.sin(a); M=[R[0:3],R[3:6],R[6:9]]
+        N=[[c*M[0][j]+s*M[2][j] for j in range(3)],M[1],[-s*M[0][j]+c*M[2][j] for j in range(3)]]
+        R=[v for row in N for v in row]
+    if nm=='RightArm': P[0]+=AF*AX*w; P[1]+=AF*AY*w
+    rids.append(rid); rots.append(R)
+    for j in range(3): pos[j].append(P[j])
+rotb=b''.join(bytes([rids[i]])+(struct.pack('<9f',*rots[i]) if rids[i]==0 else b'') for i in range(n))
+new=[]
+for name,d in chunks:
+    if name==b'PROP':
+        cid=struct.unpack('<I',d[:4])[0]; pn,p=read_str(d,4)
+        if cid==pose and pn=='CFrame': d=d[:p+1]+rotb+b''.join(interleave([enc_float(v) for v in pos[j]]) for j in range(3))
+        if cid==kfc and pn=='Time': d=d[:p+1]+interleave([enc_float(t) for t in times])
+    new.append((name,d))
+out=bytearray(raw[:32])
+for name,d in new: out+=name+struct.pack('<III',0,len(d),0)+d
+open(OUT,'wb').write(out)
+print('keyframes',NK,'period',PER,'last time',round(times[-1],4))
+#### END FILE: idle_make.py
+
+23. ROUND 19 (idle pivot at the wing root, equip pulses like the idle, 12 Dec 2026)
+ USER-STATED: "the slow flapping rotates around the tips of the wings instead of the base. also, the equip feels rigid compared to
+   the idle, i want it to move and pulse at the end like the idle."
+ INPUTS: this notes file (rounds 1-18), dove_equip_A6_arm_forward_wing_up.rbxm (equip, 64 keyframes, 0 .. 1.89 s), dove_idle_float_pulse.rbxm
+   (idle, 141 keyframes, 3.0 s, Loop on), the user's meshes base/glass/rim_slot_<id>_3_.obj (live meshes).
+ FINDINGS (assumption: the BodyPrimary pose pivots about the base slot origin = mesh origin; same assumption as rounds 7-18):
+   - Wing root = centroid of the 2600-triangle body piece of the _3_ base mesh = (2.454, -0.264, -0.313) studs from the mesh origin
+     (the origin sits near the middle of the wing, 0.75 studs from the mean wing point). Farthest wing point (-7.58, -5.79, 0.90) is
+     13.8 studs from the root.
+   - The round 18 idle moved the pose by (+0.30, +0.06, -0.12) studs and yawed 5 deg about the pose origin. Measured with the root
+     point: root travelled (0.345, 0.06, 0.331) studs, a tip point (0.114, 0.06, 0.523): root and tip moved about the same, so it did
+     not read as a flap hinged at the base.
+ DONE:
+   - Pulse rebuilt as a rotation about the ROOT: yaw D about the vertical axis, R' = D*R, t' = t + dt + (I - D)*R*p with p = root
+     above; the root point stays where it is (new idle: root travels (0, 0.06, 0), a tip point (0.268, 0.06, 0.843) studs). The sideways
+     and forward drift of round 18 was dropped. Swing 5 deg total (+-2.5), float 0.06 studs total (+-0.03 in y), period 3.0 s,
+     CENTRED on the equip's final pose (the pose the user approved is the middle of the pulse), RightArm follows 0.3 of the y float.
+     Pulse = sin(2 pi tau / 3 s) eased in over 0.6 s (smoothstep) so it starts without a jerk.
+   - Equip dove_equip_A7_pulse_end.rbxm: your A6 unchanged up to frame 24 (0.72 s); from 0.72 s (tau = 0) the same pulse is added to
+     BodyPrimary (about the root) and RightArm until the last frame (1.89 s, tau = 1.17 s). BodyPrimary/RightArm frames 25-63 changed,
+     all other poses, times, weights, easing identical to A6.
+   - Idle dove_idle_root_pivot.rbxm: same structure as your idle file (141 keyframes 0 .. 3.0 s, Loop on, Priority 0); base = the A6
+     final pose; the pulse CONTINUES from the equip: idle frame 0 is at tau = 1.17 s. Equip last pose = idle first pose for all 6 poses
+     (max difference 0), idle first = idle last (loop closes), velocity at the hand-over equal (tip point equip end (0.19,-0.05,-0.67),
+     idle start (0.20,-0.05,-0.70) studs/s).
+ NOT CHECKED: Studio / in game. If the Motor6D joint is not at the mesh origin the root will drift a little: about 0.087 x (offset in
+   studs) for a 5 deg swing (3 studs off = 0.26 studs). Which wing point the user calls "the base" (taken: the spine body piece).
+   The idle is assumed to start when the equip ends (if the game plays the idle from the start of the equip the phases will not match).
+   Pulse direction: at +yaw the tips swing toward the camera (+Z); sign can be flipped.
+ MESH NOTE: an earlier branch of this chat shifted older copies of the meshes by (+1.0, 0, +0.5) studs (riot_shield/before_shift/ holds
+   their un-shifted version). They are SUPERSEDED by the user's _3_ meshes; the OBJs in outputs riot_shield/ are not the live ones.
+ NEXT KNOBS (make_pulse.py): argument 3 swing in degrees (5), argument 4 pulse start time in the equip (0.72 s); in the file P (pivot),
+   AMP_Y, T (3 s), RAMP, ARM_F. Run: python3 make_pulse.py OUT_EQUIP.rbxm OUT_IDLE.rbxm 5.0 0.72 (paths at the top of the file).
+ TOOLS: anim_tools/pulse_tools.py, make_pulse.py, verify_pulse.py (+ kfs.py, kfs2.py, rbxw.py, rbxm_dump.py from earlier rounds).
+
+APPENDIX P - kfs.py, Q - rbxw.py, R - pulse_tools.py, S - make_pulse.py (round 19; all need rbxm_dump.py from guide Appendix A in the same folder)
+#### BEGIN FILE: kfs.py
+"""Full-ish reader for KeyframeSequence .rbxm: returns keyframes with times and poses (pos, rot matrix, easing, weight)."""
+import struct,sys
+from rbxm_dump import read_chunks,deinterleave,zigzag_ints,rbx_float,float_array,read_str,accum,ROT_IDS
+def parse(path):
+    chunks=read_chunks(open(path,'rb').read())
+    classes={};inst={}
+    for name,d in chunks:
+        if name==b'INST':
+            cid=struct.unpack('<I',d[:4])[0];cn,p=read_str(d,4);p+=1
+            n=struct.unpack('<I',d[p:p+4])[0];p+=4
+            ids=accum(zigzag_ints(d[p:p+4*n],n));classes[cid]=(cn,ids)
+            for i in ids:inst[i]={'class':cn,'props':{},'parent':None}
+    for name,d in chunks:
+        if name==b'PROP':
+            cid=struct.unpack('<I',d[:4])[0];pn,p=read_str(d,4);t=d[p];p+=1
+            cn,ids=classes[cid];n=len(ids);body=d[p:];vals=None
+            if t==1:
+                vals=[];q=0
+                for _ in range(n):s,q=read_str(body,q);vals.append(s)
+            elif t==2:vals=[body[i] for i in range(n)]
+            elif t==3:vals=zigzag_ints(body,n)
+            elif t==4:vals=float_array(body,n)
+            elif t==0x12:vals=deinterleave(body,n)
+            elif t==0x10:
+                q=0;rots=[]
+                for _ in range(n):
+                    rid=body[q];q+=1
+                    if rid==0:
+                        r=struct.unpack('<9f',body[q:q+36]);q+=36;M=((r[0],r[1],r[2]),(r[3],r[4],r[5]),(r[6],r[7],r[8]))
+                    else:M=ROT_IDS.get(rid)
+                    rots.append((rid,M))
+                rest=body[q:];cols=[float_array(rest[4*n*k:4*n*(k+1)],n) for k in range(3)]
+                vals=[(rots[i],tuple(cols[k][i] for k in range(3))) for i in range(n)]
+            else:vals=[('raw',t,len(body))]*n
+            for i,v in zip(ids,vals):inst[i]['props'][pn]=v
+        elif name==b'PRNT':
+            n=struct.unpack('<I',d[1:5])[0]
+            ch=accum(zigzag_ints(d[5:5+4*n],n));pa=accum(zigzag_ints(d[5+4*n:5+8*n],n))
+            for c,p_ in zip(ch,pa):inst[c]['parent']=p_
+    return inst,chunks,classes
+def summarize(path):
+    inst,chunks,classes=parse(path)
+    print(path.split('/')[-1],'chunks',[(c[0].decode().strip('\0'),len(c[1])) for c in chunks])
+    for cid,(cn,ids) in classes.items():print(' class',cid,cn,len(ids))
+    kfs=sorted([(v['props'].get('Time'),i) for i,v in inst.items() if v['class']=='Keyframe'])
+    print(' keyframes',len(kfs),'times',[round(t,4) for t,_ in kfs])
+    root=[v for v in inst.values() if v['class']=='KeyframeSequence'][0]
+    print(' root props',{k:v for k,v in root['props'].items() if k in('Name','Loop','Priority','AuthoredHipHeight')})
+    return inst,kfs
+if __name__=='__main__':
+    for f in sys.argv[1:]:summarize(f)
+#### END FILE: kfs.py
+#### BEGIN FILE: rbxw.py
+import struct
+from rbxm_dump import read_chunks,deinterleave,zigzag_ints,read_str,accum
+def il(vals32):            # interleave 32-bit big-endian columns
+    n=len(vals32);b=bytearray(4*n)
+    for i,v in enumerate(vals32):
+        for j in range(4):b[j*n+i]=(v>>(24-8*j))&255
+    return bytes(b)
+def enc_zig(ints):
+    return il([((x<<1)^(x>>31))&0xffffffff for x in ints])
+def enc_delta(ids):
+    out=[];p=0
+    for x in ids:out.append(x-p);p=x
+    return enc_zig(out)
+def enc_float_col(fs):
+    out=[]
+    for f in fs:
+        b=struct.unpack('>I',struct.pack('>f',f))[0];out.append(((b<<1)|(b>>31))&0xffffffff)
+    return il(out)
+def enc_str(s):
+    b=s.encode();return struct.pack('<I',len(b))+b
+def chunk(name,body):
+    return name+struct.pack('<III',0,len(body),0)+body
+def prop_chunk(cid,pname,t,body):
+    return chunk(b'PROP',struct.pack('<I',cid)+enc_str(pname)+bytes([t])+body)
+def inst_chunk(cid,cname,ids):
+    return chunk(b'INST',struct.pack('<I',cid)+enc_str(cname)+b'\x00'+struct.pack('<I',len(ids))+enc_delta(ids))
+def prnt_chunk(children,parents):
+    n=len(children);return chunk(b'PRNT',b'\x00'+struct.pack('<I',n)+enc_delta(children)+enc_delta(parents))
+def enc_cframes(items):
+    """items: list of (rid, M rows or None, pos)"""
+    n=len(items);body=bytearray()
+    for rid,M,pos in items:
+        body.append(rid)
+        if rid==0:
+            body+=struct.pack('<9f',*[M[i][j] for i in range(3) for j in range(3)])
+    for k in range(3):body+=enc_float_col([it[2][k] for it in items])
+    return bytes(body)
+def column_uniform(body,n,size):
+    cols=[body[j*n:(j+1)*n] for j in range(size)]
+    assert all(len(set(c))==1 for c in cols),'non-uniform'
+    return bytes(c[0] for c in cols)
+def replicate(elem,n):
+    return b''.join(bytes([elem[j]])*n for j in range(len(elem)))
+def parse_header_and_chunks(data):
+    return data[:32],read_chunks(data)
+#### END FILE: rbxw.py
+#### BEGIN FILE: pulse_tools.py
+"""pulse_tools.py - patch Pose CFrames of a KeyframeSequence .rbxm (all other chunks kept) and build the root-pivot pulse.
+World/parent-frame math: pose = (R, t) of BodyPrimary relative to HumanoidRootPart.  Pulse = yaw D about the vertical axis,
+done about the wing ROOT p (BodyPrimary-local studs):  R' = D R,  t' = t + dt + (I - D) R p   (root stays where it is)."""
+import struct,math,numpy as np
+from rbxm_dump import read_chunks,read_str
+from rbxw import chunk,enc_cframes
+from kfs import parse
+def ry(a):
+    c,s=math.cos(a),math.sin(a);return np.array([[c,0,s],[0,1,0],[-s,0,c]])
+def smooth(x):
+    x=min(1,max(0,x));return x*x*(3-2*x)
+def pulse_offset(tau,T,amp_deg,amp_y,ramp):
+    """tau = seconds since the pulse began (may be >T). centred sine, eased in over `ramp` s. returns (yaw_rad, dy)"""
+    g=smooth(tau/ramp) if tau<ramp else 1.0
+    s=math.sin(2*math.pi*tau/T)*g
+    return math.radians(amp_deg)/2*s, amp_y/2*s
+def apply_pulse(R0,t0,yaw,dy,p):
+    D=ry(yaw);R0=np.array(R0);t0=np.array(t0);p=np.array(p)
+    return D@R0, t0+np.array([0,dy,0])+(np.eye(3)-D)@R0@p
+def load_poses(path):
+    """returns inst, chunks, classes, list of (pose_id, name, keyframe_index) in INST (column) order, and times"""
+    inst,chunks,classes=parse(path)
+    kfs=sorted([(v['props']['Time'],i) for i,v in inst.items() if v['class']=='Keyframe'])
+    kidx={i:n for n,(t,i) in enumerate(kfs)}
+    def kf_of(i):
+        while inst[i]['class']!='Keyframe':i=inst[i]['parent']
+        return i
+    pcid=[c for c,(cn,ids) in classes.items() if cn=='Pose'][0]
+    order=[(i,inst[i]['props']['Name'],kidx[kf_of(i)]) for i in classes[pcid][1]]
+    return inst,chunks,classes,order,[t for t,_ in kfs],pcid
+def get_pose(inst,pid):
+    (rid,M),pos=inst[pid]['props']['CFrame'];return rid,M,pos
+def write_patched(src,out,new_cf,pcid,chunks):
+    """new_cf: list of (rid, M rows or None, pos) in pose column order. Replaces the CFrame PROP of class pcid."""
+    raw=open(src,'rb').read();hdr=raw[:32];res=[hdr]
+    for name,d in chunks:
+        if name==b'PROP' and struct.unpack('<I',d[:4])[0]==pcid:
+            pn,p=read_str(d,4)
+            if pn=='CFrame':
+                d=d[:p+1]+enc_cframes(new_cf)
+        res.append(chunk(name,d))
+    open(out,'wb').write(b''.join(res))
+#### END FILE: pulse_tools.py
+#### BEGIN FILE: make_pulse.py
+import sys,numpy as np
+sys.path.insert(0,'/home/claude/w3')
+from pulse_tools import *
+U='/mnt/user-data/uploads/'
+EQ=U+'dove_equip_A6_arm_forward_wing_up.rbxm';ID=U+'dove_idle_float_pulse.rbxm'
+OUT_EQ=sys.argv[1];OUT_ID=sys.argv[2]
+P=np.array([2.454,-0.264,-0.313])      # wing root (centroid of the base body piece) in BodyPrimary-local studs, from the _3_ meshes
+AMP_DEG=float(sys.argv[3]) if len(sys.argv)>3 else 5.0     # total swing, degrees (+-AMP/2)
+AMP_Y=0.06;T=3.0;RAMP=0.6;T0=float(sys.argv[4]) if len(sys.argv)>4 else 0.72;ARM_F=0.3
+# ---------- equip: A6 + pulse that starts at T0 and keeps going to the last frame
+inst,chunks,classes,order,times,pcid=load_poses(EQ)
+final={}                                  # base (pulse-free) final poses by name
+for pid,nm,k in order:
+    if k==len(times)-1:final[nm]=get_pose(inst,pid)
+new=[];root_eq=[]
+for pid,nm,k in order:
+    rid,M,pos=get_pose(inst,pid);tau=times[k]-T0
+    if tau>0 and nm in('BodyPrimary','RightArm'):
+        yaw,dy=pulse_offset(tau,T,AMP_DEG,AMP_Y,RAMP)
+        if nm=='BodyPrimary':
+            R,t=apply_pulse(M,pos,yaw,dy,P);M=[list(r) for r in R];pos=tuple(t)
+        else:pos=(pos[0],pos[1]+ARM_F*dy,pos[2])
+    new.append((rid,[list(r) for r in M] if rid==0 else None,tuple(map(float,pos))))
+write_patched(EQ,OUT_EQ,new,pcid,chunks)
+tau_end=times[-1]-T0
+print('equip written; pulse starts %.2f s, equip ends at pulse time %.3f s'%(T0,tau_end))
+# ---------- idle: structure of the user's idle file, base = A6 final pose, phase continues from the equip end
+inst2,chunks2,classes2,order2,times2,pcid2=load_poses(ID)
+assert len(order2)==6*len(times2)
+new2=[]
+for pid,nm,k in order2:
+    rid,M,pos=final[nm];tau=tau_end+times2[k]
+    if nm in('BodyPrimary','RightArm'):
+        yaw,dy=pulse_offset(tau,T,AMP_DEG,AMP_Y,RAMP)
+        if nm=='BodyPrimary':
+            R,t=apply_pulse(M,pos,yaw,dy,P);M=[list(r) for r in R];pos=tuple(t)
+        else:pos=(pos[0],pos[1]+ARM_F*dy,pos[2])
+    new2.append((rid,[list(r) for r in M] if rid==0 else None,tuple(map(float,pos))))
+write_patched(ID,OUT_ID,new2,pcid2,chunks2)
+print('idle written; keyframes',len(times2),'period',times2[-1])
+#### END FILE: make_pulse.py
+
+24. ROUND 20 (sprint animation, 12 Dec 2026)
+ USER-STATED: "make a sprint animation that moves the arm like as if i was floating, and the wing is more outwards, with small bursts
+   of flaps periodically, similarly timed to the idle." No original sprint file was supplied this session, so the structure is taken
+   from the user's dove_idle_float_pulse.rbxm (141 keyframes, 0 .. 3.0 s, 6 poses per keyframe, Linear easing).
+ DONE: dove_sprint_float.rbxm (KeyframeSequence "Sprint", Loop on, Priority 1 = Movement; idle is 0, equip 2 - my choice, change it to
+   whatever the game's other sprint animations use). Base pose = the equip A6 final pose (same as the idle). Everything loops on 3.0 s,
+   like the idle pulse; first and last pose identical.
+   - Wing (BodyPrimary), all rotations about the wing ROOT (p = (2.454,-0.264,-0.313), as round 19): OUTWARD = extra yaw of -15 deg
+     (tips swing away from the camera; measured: mean wing yaw -19.7 -> -37.2 deg, a tip point about 2.65 studs farther from the camera
+     and 1.07 studs to the right, the root point does not move); slow sway +-1.5 deg and float +-0.03 studs on the 3 s period (same
+     period as the idle pulse); ONE BURST OF FLAPS PER CYCLE: t = 0.9 .. 2.1 s, 2.5 flaps per second (about 3 flaps), +-3.5 deg
+     (tip about +-0.5 studs), flat envelope with eased edges, plus 0.025 studs of lift per flap. Tip peak speed 10 studs/s.
+   - RightArm floats: raised 0.08 studs, slow bob 0.07 (3 s) + 0.025 (1.5 s), drift x +-0.04 / z +-0.04, tilt +-2 deg / +-2.5 deg, and a
+     small lift (0.03) that lags each flap by a quarter flap. Travel x 0.08, y 0.165, z 0.08 studs. RightItem follows (child).
+   - Left arm, left item, right item, HumanoidRootPart: identical to the idle.
+ CHECKS: same keyframes/times/pose names/weights/easing as the idle; Name Sprint, Loop 1, Priority 1 read back; root point travels
+   (0, 0.06, 0) studs; loop closes exactly; three flap peaks found after removing the slow sway.
+ NOT CHECKED: Studio / in game; whether "outwards" is the direction meant (taken: tips away from the camera, same hinge axis as the
+   idle); how the sprint blends with the idle (game fade times); camera clipping with the wing opened; the arm amplitude in first person.
+ NEXT KNOBS (make_sprint.py args OUT OUT_DEG FLAP_DEG PRIORITY, defaults 15 3.5 1): more/less outward, flap size, priority; in the file:
+   burst start TB0 (0.9 s), length TB (1.2 s), flap rate FB (2.5 /s), arm amplitudes, cycle T (3.0 s).
+ TOOLS: anim_tools/make_sprint.py (needs pulse_tools.py, rbxw.py, kfs.py, rbxm_dump.py from round 19 / Appendices P-R).
+
+APPENDIX T - make_sprint.py (round 20)
+#### BEGIN FILE: make_sprint.py
+"""make_sprint.py OUT.rbxm  - floaty sprint loop built on the idle file's structure (141 keyframes, 3.0 s, Loop on).
+Wing: idle/equip final pose, opened OUTWARD about the wing root (extra yaw OUT_DEG, tips swing away from the camera),
+      slow sway, and one short burst of flaps per 3 s cycle (yaw about the root, smooth envelope).
+RightArm: floats (slow bob + drift + small tilt, a little lift on each flap).  Left arm, items: as in the idle."""
+import sys,struct,math,numpy as np
+sys.path.insert(0,'/home/claude/w3')
+from pulse_tools import *
+from rbxw import chunk,enc_str,il
+from rbxm_dump import read_chunks,read_str
+U='/mnt/user-data/uploads/'
+EQ=U+'dove_equip_A6_arm_forward_wing_up.rbxm';ID=U+'dove_idle_float_pulse.rbxm'
+OUT=sys.argv[1]
+OUT_DEG=float(sys.argv[2]) if len(sys.argv)>2 else 15.0     # extra opening of the wing (tips away from the camera)
+FLAP_DEG=float(sys.argv[3]) if len(sys.argv)>3 else 3.5     # flap amplitude (+-)
+PRIORITY=int(sys.argv[4]) if len(sys.argv)>4 else 1         # 1 = Movement (idle is 0, equip 2)
+P=np.array([2.454,-0.264,-0.313])                           # wing root, BodyPrimary-local studs
+T=3.0;TB0=0.9;TB=1.2;FB=2.5                                 # cycle, burst start, burst length, flaps per second (3 flaps)
+def _sm(x):
+    x=min(1.0,max(0.0,x));return x*x*(3-2*x)
+def env(t):
+    if not (TB0<=t<=TB0+TB):return 0.0
+    x=(t-TB0)/TB;return _sm(x/0.25)*_sm((1-x)/0.25)      # flat top, eased edges: 3 even flaps
+def flap(t):
+    return env(t)*math.sin(2*math.pi*FB*(t-TB0)) if TB0<=t<=TB0+TB else 0.0
+def Rx(a):
+    c,s=math.cos(a),math.sin(a);return np.array([[1,0,0],[0,c,-s],[0,s,c]])
+def Rz(a):
+    c,s=math.cos(a),math.sin(a);return np.array([[c,-s,0],[s,c,0],[0,0,1]])
+# base pose = final pose of the equip
+inst,chunks,classes,order,times,pcid=load_poses(EQ)
+base={nm:get_pose(inst,pid) for pid,nm,k in order if k==len(times)-1}
+inst2,chunks2,classes2,order2,times2,pcid2=load_poses(ID)
+w=2*math.pi/T
+new=[]
+for pid,nm,k in order2:
+    rid,M,pos=base[nm];t=times2[k]
+    if nm=='BodyPrimary':
+        a=-math.radians(OUT_DEG)+math.radians(1.5)*math.sin(w*t)+math.radians(FLAP_DEG)*flap(t)
+        dy=0.03*math.sin(w*t)+0.025*flap(t)
+        R,tt=apply_pulse(M,pos,a,dy,P);M=[list(r) for r in R];pos=tuple(tt)
+    elif nm=='RightArm':
+        dy=0.08+0.07*math.sin(w*t+0.6)+0.025*math.sin(2*w*t+1.3)+0.03*(math.sin(2*math.pi*FB*(t-TB0)-math.pi/2)*env(t) if TB0<=t<=TB0+TB else 0.0)
+        dx=0.04*math.sin(w*t+2.0);dz=0.04*math.sin(2*w*t+0.3)
+        R=Rx(math.radians(2.0)*math.sin(w*t+1.0))@Rz(math.radians(2.5)*math.sin(2*w*t))@np.array(M)
+        M=[list(r) for r in R];pos=(pos[0]+dx,pos[1]+dy,pos[2]+dz)
+    new.append((rid,[list(r) for r in M] if rid==0 else None,tuple(map(float,pos))))
+# write: replace CFrame column + KeyframeSequence Name/Priority
+kcid=[c for c,(cn,ids) in classes2.items() if cn=='KeyframeSequence'][0]
+raw=open(ID,'rb').read();res=[raw[:32]]
+for name,d in chunks2:
+    if name==b'PROP':
+        cid=struct.unpack('<I',d[:4])[0];pn,p=read_str(d,4)
+        if cid==pcid2 and pn=='CFrame':d=d[:p+1]+enc_cframes(new)
+        if cid==kcid and pn=='Name':d=d[:p+1]+enc_str('Sprint')
+        if cid==kcid and pn=='Priority':d=d[:p+1]+il([PRIORITY])
+    res.append(chunk(name,d))
+open(OUT,'wb').write(b''.join(res));print('sprint written',OUT)
+#### END FILE: make_sprint.py
+
+25. ROUND 21 (sprint: faster pulse, stronger flap bursts, 12 Dec 2026)
+ USER-STATED: "its too static, make it still pulsate but faster, like 1.8 seconds instead 3, and make the burst of flaps more substantial."
+ DONE: dove_sprint_float.rbxm REPLACED (the 3 s version is kept as dove_sprint_float_v1_3s.rbxm). Same structure (141 keyframes, now spread
+   over 0 .. 1.8 s, spacing 12.9 ms, Loop on, Priority 1), same outward turn (-15 deg about the wing root) and left arm/items as before.
+   - Pulse period 1.8 s (was 3.0): wing sway +-3 deg (was 1.5) and float +-0.05 studs (was 0.03); arm bob 0.10 (1.8 s) + 0.04 (0.9 s),
+     drift +-0.06, tilt +-3 / +-4 deg (all larger than before).
+   - Burst of flaps, once per 1.8 s cycle: t = 0.30 .. 1.44 s, 3.5 flaps per second = 4 flaps (peaks at 0.40, 0.66, 0.94, 1.22 s),
+     +-6 deg (was +-3.5), lift 0.06 studs per flap on wing and arm (was 0.025 / 0.03), flat envelope with eased edges. The yaw swings
+     16 deg overall (was 13); a tip point travels (1.52, 0.19, 2.39) studs per cycle, peak tip speed 24.9 studs/s (was 10); the root
+     point stays put in x and z. Calm part of the cycle: 1.44 .. 1.8 s.
+ CHECKS: 141 keyframes, times 0 .. 1.8 s, pose names/weights/easing as the idle, Name Sprint, Loop 1, Priority 1; loop closes exactly;
+   four flap peaks read back; left arm, items, root identical to the idle.
+ NOT CHECKED: Studio / game; whether 25 studs/s tip speed looks too snappy in first person; the 1.8 s pulse is no longer the same
+   period as the idle's 3.0 s (the idle pulse stays 3.0 s; blend at sprint start/stop is the game's fade).
+ NEXT KNOBS (make_sprint.py args OUT OUT_DEG FLAP_DEG PRIORITY T, defaults 15 6.0 1 1.8): flap size, outward angle, cycle length; in the
+   file: TB0, TB, FB (burst start, length, flaps per second), SWAY_DEG, SWAY_Y, FLAP_LIFT, arm amplitudes. Appendix T below is the OLD
+   (round 20) script; use Appendix U.
+
+APPENDIX U - make_sprint.py (round 21, replaces Appendix T)
+#### BEGIN FILE: make_sprint.py
+"""make_sprint.py OUT.rbxm  - floaty sprint loop built on the idle file's structure (141 keyframes, 3.0 s, Loop on).
+Wing: idle/equip final pose, opened OUTWARD about the wing root (extra yaw OUT_DEG, tips swing away from the camera),
+      slow sway, and one short burst of flaps per 3 s cycle (yaw about the root, smooth envelope).
+RightArm: floats (slow bob + drift + small tilt, a little lift on each flap).  Left arm, items: as in the idle."""
+import sys,struct,math,numpy as np
+sys.path.insert(0,'/home/claude/w3')
+from pulse_tools import *
+from rbxw import chunk,enc_str,il,enc_float_col
+from rbxm_dump import read_chunks,read_str
+U='/mnt/user-data/uploads/'
+EQ=U+'dove_equip_A6_arm_forward_wing_up.rbxm';ID=U+'dove_idle_float_pulse.rbxm'
+OUT=sys.argv[1]
+OUT_DEG=float(sys.argv[2]) if len(sys.argv)>2 else 15.0     # extra opening of the wing (tips away from the camera)
+FLAP_DEG=float(sys.argv[3]) if len(sys.argv)>3 else 6.0     # flap amplitude (+-)
+PRIORITY=int(sys.argv[4]) if len(sys.argv)>4 else 1         # 1 = Movement (idle is 0, equip 2)
+P=np.array([2.454,-0.264,-0.313])                           # wing root, BodyPrimary-local studs
+T=float(sys.argv[5]) if len(sys.argv)>5 else 1.8             # cycle length in seconds (idle pulse is 3.0)
+TB0=0.3;TB=1.143;FB=3.5                                     # burst start, burst length, flaps per second (4 flaps)
+SWAY_DEG=3.0;SWAY_Y=0.05;FLAP_LIFT=0.06                     # slow pulse of the wing (+-), lift per flap
+def _sm(x):
+    x=min(1.0,max(0.0,x));return x*x*(3-2*x)
+def env(t):
+    if not (TB0<=t<=TB0+TB):return 0.0
+    x=(t-TB0)/TB;return _sm(x/0.25)*_sm((1-x)/0.25)      # flat top, eased edges: 3 even flaps
+def flap(t):
+    return env(t)*math.sin(2*math.pi*FB*(t-TB0)) if TB0<=t<=TB0+TB else 0.0
+def Rx(a):
+    c,s=math.cos(a),math.sin(a);return np.array([[1,0,0],[0,c,-s],[0,s,c]])
+def Rz(a):
+    c,s=math.cos(a),math.sin(a);return np.array([[c,-s,0],[s,c,0],[0,0,1]])
+# base pose = final pose of the equip
+inst,chunks,classes,order,times,pcid=load_poses(EQ)
+base={nm:get_pose(inst,pid) for pid,nm,k in order if k==len(times)-1}
+inst2,chunks2,classes2,order2,times2,pcid2=load_poses(ID)
+w=2*math.pi/T
+NK=len(times2);times2=[T*k/(NK-1) for k in range(NK)]
+new=[]
+for pid,nm,k in order2:
+    rid,M,pos=base[nm];t=times2[k]
+    if nm=='BodyPrimary':
+        a=-math.radians(OUT_DEG)+math.radians(SWAY_DEG)*math.sin(w*t)+math.radians(FLAP_DEG)*flap(t)
+        dy=SWAY_Y*math.sin(w*t)+FLAP_LIFT*flap(t)
+        R,tt=apply_pulse(M,pos,a,dy,P);M=[list(r) for r in R];pos=tuple(tt)
+    elif nm=='RightArm':
+        dy=0.08+0.10*math.sin(w*t+0.6)+0.04*math.sin(2*w*t+1.3)+0.06*(math.sin(2*math.pi*FB*(t-TB0)-math.pi/2)*env(t) if TB0<=t<=TB0+TB else 0.0)
+        dx=0.06*math.sin(w*t+2.0);dz=0.06*math.sin(2*w*t+0.3)
+        R=Rx(math.radians(3.0)*math.sin(w*t+1.0))@Rz(math.radians(4.0)*math.sin(2*w*t))@np.array(M)
+        M=[list(r) for r in R];pos=(pos[0]+dx,pos[1]+dy,pos[2]+dz)
+    new.append((rid,[list(r) for r in M] if rid==0 else None,tuple(map(float,pos))))
+# write: replace CFrame column + KeyframeSequence Name/Priority
+kcid=[c for c,(cn,ids) in classes2.items() if cn=='KeyframeSequence'][0];kfcid=[c for c,(cn,ids) in classes2.items() if cn=='Keyframe'][0]
+raw=open(ID,'rb').read();res=[raw[:32]]
+for name,d in chunks2:
+    if name==b'PROP':
+        cid=struct.unpack('<I',d[:4])[0];pn,p=read_str(d,4)
+        if cid==pcid2 and pn=='CFrame':d=d[:p+1]+enc_cframes(new)
+        if cid==kfcid and pn=='Time':d=d[:p+1]+enc_float_col(times2)
+        if cid==kcid and pn=='Name':d=d[:p+1]+enc_str('Sprint')
+        if cid==kcid and pn=='Priority':d=d[:p+1]+il([PRIORITY])
+    res.append(chunk(name,d))
+open(OUT,'wb').write(b''.join(res));print('sprint written',OUT)
+#### END FILE: make_sprint.py
+
+
+ROUND 22 - CONTINUATION HANDOFF / SPRINT REVIEW AND ATTACK ANIMATIONS (12 Dec 2026)
+
+REQUEST:
+ - Continue work from this handoff without requiring the user to repeat the earlier project history.
+ - User confirmed that the existing guide and job notes provide enough technical context.
+ - User says the sprint still needs improvement and wants to begin making two attack animations.
+
+REVIEWED:
+ - Read the complete CUSTOM_SET_SLOT_PLACEMENT_GUIDE_3.txt and RIOT_SHIELD_JOB_NOTES(4).txt.
+ - Reviewed the repository inventory: three slot OBJ meshes, equip/idle/sprint RBXM assets, and the two text references.
+ - Confirmed that the notes explicitly say attack animations had not yet been started (earlier rounds mention inspect/attack as future work).
+ - The notes' Round 21 sprint specification is the current documented target: 1.8 s loop, four flap peaks, stronger flap amplitude, outward wing opening, wing lift, and coordinated right-arm motion.
+ - The original sprint file remains dove_sprint_float.rbxm.
+ - A separate candidate file, dove_sprint_float_v2.rbxm, is present in the working session (130,129 bytes). It was delivered in the preceding assistant turn as a revised candidate. Its visual appearance in Roblox Studio has NOT been verified in this handoff.
+ - Do not overwrite the original sprint file. Keep V2 as a separate iteration until the user tests it.
+
+CURRENT STATE / LIMITATIONS:
+ - This continuation has not yet made or exported either attack animation.
+ - The source notes do not define the two attacks' intended actions, timing, direction, strength, or whether the wing, right arm, and/or whole character should move.
+ - The original rig and Roblox Studio gameplay preview are not included in the ZIP, so final in-game validation still requires Studio.
+ - Preserve the established wing root/pivot, outward orientation, rig assumptions, and animation naming/priority conventions unless the user requests otherwise.
+
+NEXT ACTION:
+ - Ask the user to describe the two attack animations (what each attack physically does and how it should read visually).
+ - Once defined, plan each animation against the existing rig and equip/idle pose references; keep each attack as a separate RBXM iteration and document timings, key poses, priority, loop setting, and validation status.
+ - Do not invent attack choreography or treat the sprint's flap pattern as an attack specification.
+
+#### END ROUND 22
